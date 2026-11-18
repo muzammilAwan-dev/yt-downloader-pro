@@ -57,6 +57,20 @@ namespace YTDLPHost.Services
         private static readonly Regex PlayerClientListRegex = new(@"^[A-Za-z0-9_,\-]+$", RegexOptions.Compiled);
         private static readonly Dictionary<string, int> LegacyMuxedHeights = new() { ["17"] = 144, ["36"] = 240, ["18"] = 360, ["22"] = 720 };
 
+        // --- Subtitle resilience ---
+        // YouTube answers requests for AUTO-TRANSLATED caption tracks (and, for Premium sessions, any caption request without a PO token)
+        // with HTTP 429. yt-dlp then aborts the WHOLE download because one optional subtitle failed. Manual captions and the original-language
+        // auto captions ("en-orig") are not affected. The runner therefore retries without the offending track(s), and finally without
+        // subtitles, so the video itself is never lost to a subtitle error.
+        private static readonly Regex SubtitleFailRegex = new(@"Unable to download video subtitles for '(?<lang>[^']+)'", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex SubLangsArgRegex = new(@"--sub-langs\s+(?:""(?<q>[^""]*)""|(?<u>[^\s""]+))", RegexOptions.Compiled);
+        private static readonly Regex SubtitleFlagsRegex = new(@"\s--(?:write-subs|write-auto-subs|embed-subs)(?=\s|$)|\s--(?:sub-langs|sleep-subtitles)\s+(?:""[^""]*""|\S+)", RegexOptions.Compiled);
+        private static readonly Regex SafeLangRegex = new(@"^[A-Za-z0-9_\-]+$", RegexOptions.Compiled);
+        private const int MaxSubtitleRetries = 2;
+        private int _subtitleRetries;
+        private bool _subtitlesStripped;
+        private string _subtitleNote = "";
+
         private bool _isYoutube;
         private bool _usedCookies;
         private bool _cookiesLoggedIn;
@@ -159,6 +173,7 @@ namespace YTDLPHost.Services
             _lastErrorLine = ""; _lastGoodTitle = ""; _freshMedia = false;
             _sectionSeconds = 0; _lastStatsLog = DateTime.MinValue; _loggedFfmpegStart = false;
             _isYoutube = false; _usedCookies = false; _cookiesLoggedIn = false; _requestedHeight = 0; _qualityNote = "";
+            _subtitleRetries = 0; _subtitlesStripped = false; _subtitleNote = "";
 
             task.ClearLog();
             task.CurrentPhase = "Starting...";
@@ -266,70 +281,90 @@ namespace YTDLPHost.Services
                 task.AppendLog($"Command executed: yt-dlp.exe {command}");
                 task.AppendLog("");
 
-                var psi = new ProcessStartInfo
+                int exitCode; bool isBulk; int okItems; string bulkNote; bool success;
+                while (true)
                 {
-                    FileName = ytdlpPath,
-                    Arguments = command,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    WorkingDirectory = engineDir,
-                    StandardOutputEncoding = Encoding.UTF8,   // replaced with the ANSI code page just below
-                    StandardErrorEncoding = Encoding.UTF8
-                };
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = ytdlpPath,
+                        Arguments = command,
+                        CreateNoWindow = true,
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        WorkingDirectory = engineDir,
+                        StandardOutputEncoding = Encoding.UTF8,   // replaced with the ANSI code page just below
+                        StandardErrorEncoding = Encoding.UTF8
+                    };
 
-                psi.Environment.Remove("WT_SESSION");
-                psi.Environment.Remove("WT_PROFILE_ID");
+                    psi.Environment.Remove("WT_SESSION");
+                    psi.Environment.Remove("WT_PROFILE_ID");
 
-                // The bundled yt-dlp.exe ignores PYTHONUTF8 / PYTHONIOENCODING and writes piped output in the Windows ANSI code page,
-                // so decoding it as UTF-8 turned the typographic apostrophe in "you're" into "you�re". Decode with the same code page.
-                psi.StandardOutputEncoding = AnsiCodePageEncoding();
-                psi.StandardErrorEncoding = AnsiCodePageEncoding();
+                    // The bundled yt-dlp.exe ignores PYTHONUTF8 / PYTHONIOENCODING and writes piped output in the Windows ANSI code page,
+                    // so decoding it as UTF-8 turned the typographic apostrophe in "you're" into "you�re". Decode with the same code page.
+                    psi.StandardOutputEncoding = AnsiCodePageEncoding();
+                    psi.StandardErrorEncoding = AnsiCodePageEncoding();
 
-                _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-                _process.OutputDataReceived += (s, e) => HandleOutput(e.Data, task);
-                _process.ErrorDataReceived += (s, e) => HandleError(e.Data, task);
+                    _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+                    _process.OutputDataReceived += (s, e) => HandleOutput(e.Data, task);
+                    _process.ErrorDataReceived += (s, e) => HandleError(e.Data, task);
 
-                var tcs = new TaskCompletionSource<bool>();
-                _process.Exited += (s, e) => tcs.TrySetResult(true);
+                    var tcs = new TaskCompletionSource<bool>();
+                    _process.Exited += (s, e) => tcs.TrySetResult(true);
 
-                _process.Start();
-                _process.BeginOutputReadLine();
-                _process.BeginErrorReadLine();
+                    _process.Start();
+                    _process.BeginOutputReadLine();
+                    _process.BeginErrorReadLine();
 
-                await tcs.Task;
+                    await tcs.Task;
 
-                if (_disposed) return;
+                    if (_disposed) return;
 
-                // The Exited event can fire before the last stdout/stderr lines were delivered. Give the readers a moment to drain
-                // (bounded - a lingering ffmpeg child could otherwise keep the pipes open) so the per-item bookkeeping below is complete.
-                try
-                {
-                    var proc = _process;
-                    if (proc != null) await Task.WhenAny(Task.Run(() => proc.WaitForExit()), Task.Delay(3000));
+                    // The Exited event can fire before the last stdout/stderr lines were delivered. Give the readers a moment to drain
+                    // (bounded - a lingering ffmpeg child could otherwise keep the pipes open) so the per-item bookkeeping below is complete.
+                    try
+                    {
+                        var proc = _process;
+                        if (proc != null) await Task.WhenAny(Task.Run(() => proc.WaitForExit()), Task.Delay(3000));
+                    }
+                    catch { }
+
+                    if (_disposed) return;
+
+                    exitCode = _process?.ExitCode ?? -1;
+
+                    FinishCurrentItem(task, settleFiles: false);
+                    isBulk = _bulkTotal > 0;
+                    okItems = _savedItems + _skippedItems;
+                    bulkNote = isBulk ? BuildResultNote() : "";
+
+                    if (isBulk && task.Title.Contains("Fetching", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(_lastGoodTitle))
+                    {
+                        task.Title = _lastGoodTitle;
+                    }
+
+                    // A bulk job (playlist / "download all uploads") that saved at least one item is a success even though yt-dlp
+                    // exits non-zero because other items failed (DRM-protected, private, geo-blocked...). Those failures are summarised
+                    // next to "Completed" instead of turning the whole job - and the files it did save - into an "Error".
+                    success = exitCode == 0 ? !(isBulk && okItems == 0 && _failedItems > 0) : (isBulk && okItems > 0);
+
+                    // A subtitle-only failure must not cost the user the video: retry without the failing track(s), then without subtitles.
+                    if (!success && !_disposed && TryBuildSubtitleFallback(command, _errorBuffer.ToString(), out var fallbackCommand, out var fallbackLog, out var fallbackNote))
+                    {
+                        _subtitleNote = fallbackNote;
+                        task.AppendLog("");
+                        task.AppendLog(fallbackLog);
+                        task.AppendLog("");
+                        command = fallbackCommand;
+                        task.AppendLog($"Command executed: yt-dlp.exe {command}");
+                        task.AppendLog("");
+                        CleanupProcess();
+                        PrepareRetry(task);
+                        continue;
+                    }
+                    break;
                 }
-                catch { }
-
-                if (_disposed) return;
-
-                int exitCode = _process?.ExitCode ?? -1;
-
-                FinishCurrentItem(task, settleFiles: false);
-                bool isBulk = _bulkTotal > 0;
-                int okItems = _savedItems + _skippedItems;
-                string bulkNote = isBulk ? BuildResultNote() : "";
-
-                if (isBulk && task.Title.Contains("Fetching", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(_lastGoodTitle))
-                {
-                    task.Title = _lastGoodTitle;
-                }
-
-                // A bulk job (playlist / "download all uploads") that saved at least one item is a success even though yt-dlp
-                // exits non-zero because other items failed (DRM-protected, private, geo-blocked...). Those failures are summarised
-                // next to "Completed" instead of turning the whole job - and the files it did save - into an "Error".
-                bool success = exitCode == 0 ? !(isBulk && okItems == 0 && _failedItems > 0) : (isBulk && okItems > 0);
 
                 if (success)
                 {
@@ -343,6 +378,7 @@ namespace YTDLPHost.Services
                     string resultNote = _failedItems > 0 || _skippedItems > 0 ? bulkNote : "";
                     if (OnlyAlreadyOnDisk) resultNote = "file already existed, nothing new downloaded";
                     if (_qualityNote.Length > 0) resultNote = resultNote.Length == 0 ? _qualityNote : $"{resultNote}; {_qualityNote}";
+                    if (_subtitleNote.Length > 0) resultNote = resultNote.Length == 0 ? _subtitleNote : $"{resultNote}; {_subtitleNote}";
                     task.ResultNote = resultNote;
                     task.AppendLog("");
                     task.AppendLog(string.IsNullOrEmpty(task.ResultNote)
@@ -563,7 +599,8 @@ namespace YTDLPHost.Services
                             }
                         }
                         
-                        task.OutputPath = path;
+                        // A subtitle/thumbnail sidecar must not become "the output file" once a real media file is known (it named logs "<title>.en.log").
+                        if (!isSidecar || string.IsNullOrWhiteSpace(task.OutputPath)) task.OutputPath = path;
                         
                         string cleanTitle = Path.GetFileNameWithoutExtension(path) ?? "Unknown";
                         
@@ -936,6 +973,68 @@ namespace YTDLPHost.Services
         }
 
         /// <summary>
+        /// Decides whether a failed run can be repeated without its (optional) subtitles. Only when EVERY "ERROR:" line is a subtitle
+        /// failure - any other error means the retry would fail the same way. Stage 1 (up to MaxSubtitleRetries): exclude the failing
+        /// language(s) from --sub-langs, keeping the others. Stage 2: drop all subtitle options.
+        /// </summary>
+        private bool TryBuildSubtitleFallback(string command, string errorText, out string newCommand, out string logLine, out string note)
+        {
+            newCommand = command; logLine = ""; note = "";
+            if (_subtitlesStripped || !command.Contains("--sub-langs", StringComparison.Ordinal)) return false;
+
+            var errorLines = errorText.Split('\n')
+                .Select(l => l.Trim())
+                .Where(l => l.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (errorLines.Count == 0 || errorLines.Any(l => !SubtitleFailRegex.IsMatch(l))) return false;
+
+            var failed = errorLines.Select(l => SubtitleFailRegex.Match(l).Groups["lang"].Value)
+                .Where(l => SafeLangRegex.IsMatch(l)).Distinct(StringComparer.Ordinal).ToList();
+            bool rateLimited = errorText.Contains("429", StringComparison.Ordinal);
+            string why = rateLimited ? "YouTube rate-limited the subtitle request (HTTP 429)" : "the subtitle download failed";
+
+            var m = SubLangsArgRegex.Match(command);
+            if (failed.Count > 0 && m.Success && _subtitleRetries < MaxSubtitleRetries)
+            {
+                string current = m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["u"].Value;
+                var excluded = new HashSet<string>(current.Split(',').Where(p => p.StartsWith("-")).Select(p => p.Substring(1)), StringComparer.Ordinal);
+                var toAdd = failed.Where(l => !excluded.Contains(l)).ToList();
+                if (toAdd.Count > 0)
+                {
+                    _subtitleRetries++;
+                    string updated = current + string.Concat(toAdd.Select(l => ",-" + l));
+                    newCommand = command.Remove(m.Index, m.Length).Insert(m.Index, $"--sub-langs \"{updated}\"");
+                    note = $"subtitle track '{string.Join("', '", failed)}' skipped ({why})";
+                    logLine = $"[ENGINE] {why}. Only the optional subtitle track(s) '{string.Join("', '", failed)}' failed - retrying without them (the video is not affected).";
+                    return true;
+                }
+            }
+
+            _subtitlesStripped = true;
+            newCommand = SubtitleFlagsRegex.Replace(command, "");
+            note = $"subtitles skipped ({why})";
+            logLine = $"[ENGINE] {why}. Retrying without subtitles so the video itself is saved.";
+            return true;
+        }
+
+        /// <summary>Clears the per-run parsing state so a repeated yt-dlp run starts clean (the task's log and tracked files are kept).</summary>
+        private void PrepareRetry(DownloadTask task)
+        {
+            _errorBuffer.Clear();
+            _filePhases.Clear();
+            _extractionComplete = false;
+            _hasStartedVideoMedia = false;
+            _bulkTotal = 0; _itemIndex = 0;
+            _itemHasMedia = _itemAlready = _itemError = _itemDrm = false;
+            _savedItems = _skippedItems = _failedItems = _drmItems = 0;
+            _lastErrorLine = ""; _freshMedia = false; _qualityNote = "";
+            _lastStatsLog = DateTime.MinValue; _loggedFfmpegStart = false;
+            task.Progress = 0;
+            task.IsIndeterminate = true;
+            task.CurrentPhase = "Retrying without the failed subtitles...";
+        }
+
+        /// <summary>
         /// Closes the books on the item that just ended (a bulk job's per-item boundary, or the end of the process): classifies it as
         /// saved / already existed / failed and "settles" its files so that cancelling later can never delete them.
         /// </summary>
@@ -1018,6 +1117,10 @@ namespace YTDLPHost.Services
                 {
                     baseFileName = $"Failed_Download_{task.Id.ToString().Substring(0, 8)}";
                 }
+
+                // A job that failed before any media file existed only knows a subtitle sidecar ("<title>.en.vtt"): drop the language tag.
+                if (Path.GetExtension(task.OutputPath ?? "").ToLowerInvariant() is ".vtt" or ".srt" or ".ass" or ".ttml" or ".lrc" or ".sbv" or ".ssa" or ".sub")
+                    baseFileName = Regex.Replace(baseFileName, @"\.[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*$", "");
 
                 string sanitizedTitle = Regex.Replace(baseFileName, @"[^\w\-\.]", "_");
                 string logFileName = $"{sanitizedTitle}.log";

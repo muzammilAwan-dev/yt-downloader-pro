@@ -55,3 +55,10 @@ Same tokens (read `ThemePalette`), same icon geometries (`Icon.*` in main's App.
 
 Also for WPF (4.6c): call `WindowFit.Compute(...)` with `SystemParameters.WorkArea` (it is in DIPs already: pass scale 1) before the first show;
 main's WPF window has a fixed size today and overflows small screens the same way.
+
+**What the WPF window actually does (4.6c-2, 2026-11-29), and where it differs on purpose:**
+state tile, round Pause, 196 px speed/ETA block, empty state with three steps, padding 18,14 and gap 10, faint accent edge while downloading
+and receding titles on finished cards are as above. Differences: (1) the hover/focus reveal uses plain trigger setters on `Opacity` (instant, not 150 ms),
+because two OR-ed triggers cannot drive one storyboard; Opacity, not Visibility, keeps the buttons focusable and visible to screen readers;
+(2) card titles stay SemiBold (Segoe UI has no Medium face, WPF would fall back to Regular); finished cards recede by colour only;
+(3) Inter is not bundled in WPF (Segoe UI Variable is the native Windows UI font), no light-theme card shadow, no toast animation.

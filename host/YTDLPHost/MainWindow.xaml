@@ -21,10 +21,10 @@
 
         <!-- Status icon: a plain glyph whose shape and color both say what is happening (never color alone). -->
         <Style x:Key="StatusGlyphStyle" TargetType="ContentControl" BasedOn="{StaticResource LucideIcon}">
-            <Setter Property="Width" Value="20"/>
-            <Setter Property="Height" Value="20"/>
-            <Setter Property="VerticalAlignment" Value="Top"/>
-            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
             <!-- Default = queued -->
             <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
             <Setter Property="Content" Value="{StaticResource Icon.Recent}"/>
@@ -56,15 +56,109 @@
             </Style.Triggers>
         </Style>
 
+        <!-- State tile (design v2/v3): a 36 px tinted tile under the glyph, so state reads by shape AND colour. -->
+        <Style x:Key="StateTileStyle" TargetType="Border">
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Task.Status}" Value="Downloading">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsProcessing}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Task.Status}" Value="Paused">
+                    <Setter Property="Background" Value="{DynamicResource WarningSubtleBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Task.Status}" Value="Completed">
+                    <Setter Property="Background" Value="{DynamicResource SuccessSubtleBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Task.Status}" Value="Error">
+                    <Setter Property="Background" Value="{DynamicResource ErrorSubtleBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Round focus ring for the round Pause button (the shared ring is a rounded square). -->
+        <Style x:Key="RoundFocusRingStyle">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2" CornerRadius="18" Margin="-2" SnapsToDevicePixels="True"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Quiet round icon button (Pause): the running card has one loud thing, the speed number. -->
+        <Style x:Key="RoundIconButtonStyle" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RoundFocusRingStyle}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="16">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource BorderBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.75"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Card title: finished cards recede (secondary text colour). -->
+        <Style x:Key="CardTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="MaxHeight" Value="44"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Task.Status}" Value="Completed">
+                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Actions that appear in the quality badge's place: log, cancel, remove. Opacity (not Visibility), so they stay focusable and readable by screen readers. -->
+        <Style x:Key="RevealActionsStyle" TargetType="StackPanel">
+            <Setter Property="Opacity" Value="0"/>
+        </Style>
+
         <!-- Opaque cards with a quiet decorative contour; hover/focus/error still have their distinct cues. -->
         <Style x:Key="CardStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource CardContourBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="{StaticResource SurfaceCornerRadius}"/>
-            <Setter Property="Padding" Value="16,12"/>
-            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
             <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDownloading}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentSubtleHoverBrush}"/>
+                </DataTrigger>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
                 </Trigger>
@@ -94,14 +188,16 @@
         </Style>
 
         <DataTemplate x:Key="DownloadItemTemplate" DataType="{x:Type vm:DownloadItemViewModel}">
-            <Border Style="{StaticResource CardStyle}" Loaded="OnCardLoaded" MouseRightButtonUp="OnCardRightClick">
+            <Border x:Name="CardRoot" Style="{StaticResource CardStyle}" Loaded="OnCardLoaded" MouseRightButtonUp="OnCardRightClick">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="34"/>
+                        <ColumnDefinition Width="50"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <ContentControl Grid.Column="0" Style="{StaticResource StatusGlyphStyle}" HorizontalAlignment="Left"/>
+                    <Border Grid.Column="0" Style="{StaticResource StateTileStyle}">
+                        <ContentControl Style="{StaticResource StatusGlyphStyle}"/>
+                    </Border>
 
                     <Grid Grid.Column="1">
                         <Grid.RowDefinitions>
@@ -112,20 +208,47 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Full-width title and quality; task actions never crowd the title. -->
+                        <!-- Full-width title. Right cell: the quality badge at rest; on hover or keyboard focus it gives way to log, cancel and remove
+                             in the same place, so nothing moves and the main action below stays flush with the card edge. -->
                         <Grid Grid.Row="0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" ToolTip="{Binding TitleTooltip}" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="44" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" ToolTip="{Binding TitleTooltip}" Style="{StaticResource CardTitleStyle}"/>
 
-                            <Border Grid.Column="1" Background="{DynamicResource SurfaceHoverBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,3" Margin="16,0,0,0" VerticalAlignment="Center"
-                                    Visibility="{Binding ResolutionDisplay, Converter={StaticResource StringToVisibilityConverter}}">
-                                <TextBlock Text="{Binding ResolutionDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </Border>
+                            <Grid Grid.Column="1" Margin="16,-6,-4,-6" VerticalAlignment="Center">
+                                <Border x:Name="MetaBadge" Background="{DynamicResource SurfaceHoverBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,3" Margin="0,0,4,0"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Visibility="{Binding ResolutionDisplay, Converter={StaticResource StringToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding ResolutionDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Border>
+
+                                <StackPanel x:Name="RevealActions" Style="{StaticResource RevealActionsStyle}" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <!-- The log -->
+                                    <Button Style="{StaticResource IconButtonStyle}" Tag="reveal" Width="28" Height="28" Command="{Binding ToggleLogCommand}" Click="OnLogToggleClick"
+                                            ToolTip="Show or hide the log" AutomationProperties.Name="Show or hide the log" Margin="0,0,2,0">
+                                        <ContentControl Style="{StaticResource LucideIcon}" Content="{StaticResource Icon.Log}" Width="16" Height="16"/>
+                                    </Button>
+
+                                    <!-- Cancel: one click away while a download is running or paused. Turns red on hover. -->
+                                    <Button Style="{StaticResource DangerIconButtonStyle}" Tag="reveal" Width="28" Height="28"
+                                            Command="{Binding DataContext.CancelDownloadCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                            ToolTip="Cancel download (deletes the partial files)" AutomationProperties.Name="Cancel download" Margin="0,0,2,0"
+                                            Visibility="{Binding CanBeCancelled, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <ContentControl Style="{StaticResource LucideIcon}" Content="{StaticResource Icon.CancelCircle}" Width="15" Height="15"/>
+                                    </Button>
+
+                                    <!-- Remove: for finished items; clears the list entry and keeps the file -->
+                                    <Button Style="{StaticResource IconButtonStyle}" Tag="reveal" Width="28" Height="28"
+                                            Command="{Binding DataContext.RemoveDownloadCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                            ToolTip="Remove from list (keeps the file)" AutomationProperties.Name="Remove from list" Margin="0,0,2,0"
+                                            Visibility="{Binding CanBeRemoved, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <ContentControl Style="{StaticResource LucideIcon}" Content="{StaticResource Icon.Cancel}" Width="15" Height="15"/>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
                         </Grid>
 
                         <!-- Status, live metrics and a consistent labeled main action. -->
@@ -136,16 +259,22 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{Binding StatusLine}" ToolTip="{Binding StatusLine}" Style="{StaticResource StatusLineStyle}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,20,0" VerticalAlignment="Center"
-                                        Visibility="{Binding IsTransferMetricsVisible, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <StackPanel Orientation="Horizontal" Visibility="{Binding SpeedValue, Converter={StaticResource StringToVisibilityConverter}}">
+                            <!-- Fixed width and tabular figures: the numbers never make the row jitter -->
+                            <Grid Grid.Column="1" Width="196" Margin="0,0,12,0" VerticalAlignment="Center"
+                                  Visibility="{Binding IsTransferMetricsVisible, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="92"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Right"
+                                            Visibility="{Binding SpeedValue, Converter={StaticResource StringToVisibilityConverter}}">
                                     <TextBlock Text="{Binding SpeedValue}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
                                                Typography.NumeralAlignment="Tabular" VerticalAlignment="Bottom"/>
                                     <TextBlock Text="{Binding SpeedUnit}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="4,0,0,2" VerticalAlignment="Bottom"/>
                                 </StackPanel>
-                                <TextBlock Text="{Binding EtaText}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="12,0,0,2" VerticalAlignment="Bottom"
+                                <TextBlock Grid.Column="1" Text="{Binding EtaText}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="14,0,0,2" VerticalAlignment="Bottom"
                                            Typography.NumeralAlignment="Tabular" Visibility="{Binding EtaText, Converter={StaticResource StringToVisibilityConverter}}"/>
-                            </StackPanel>
+                            </Grid>
 
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                 <!-- Completed: Show in folder + Play -->
@@ -183,35 +312,12 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button Style="{StaticResource QueueActionButtonStyle}" Command="{Binding DataContext.PauseDownloadCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
-                                         ToolTip="Pause this download" AutomationProperties.Name="Pause" Margin="0,0,4,0"
-                                         Visibility="{Binding CanBePaused, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ContentControl Style="{StaticResource LucideIconSolid}" Content="{StaticResource Icon.Pause}" Width="15" Height="15" Margin="0,0,8,0"/>
-                                        <TextBlock Text="Pause"/>
-                                    </StackPanel>
+                                <!-- Pause: a quiet round icon button (Resume and Retry stay labelled accent buttons) -->
+                                <Button Style="{StaticResource RoundIconButtonStyle}" Command="{Binding DataContext.PauseDownloadCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                        ToolTip="Pause this download" AutomationProperties.Name="Pause"
+                                        Visibility="{Binding CanBePaused, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <ContentControl Style="{StaticResource LucideIconSolid}" Content="{StaticResource Icon.Pause}" Width="14" Height="14"/>
                                 </Button>
-
-                                <!-- Show / hide the log: always visible, never buried in a menu -->
-                                <Button Style="{StaticResource IconButtonStyle}" Command="{Binding ToggleLogCommand}" Click="OnLogToggleClick"
-                                        ToolTip="Show or hide the log" AutomationProperties.Name="Show or hide the log" Margin="0,0,2,0">
-                                    <ContentControl Style="{StaticResource LucideIcon}" Content="{StaticResource Icon.Log}" Width="16" Height="16"/>
-                                </Button>
-
-                                <!-- Cancel: always one click away while a download is running or paused. Turns red on hover. -->
-                                <Button Style="{StaticResource DangerIconButtonStyle}" Command="{Binding DataContext.CancelDownloadCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
-                                        ToolTip="Cancel download (deletes the partial files)" AutomationProperties.Name="Cancel download" Margin="0,0,2,0"
-                                        Visibility="{Binding CanBeCancelled, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <ContentControl Style="{StaticResource LucideIcon}" Content="{StaticResource Icon.CancelCircle}" Width="15" Height="15"/>
-                                </Button>
-
-                                <!-- Remove: for finished items; clears the list entry and keeps the file -->
-                                <Button Style="{StaticResource IconButtonStyle}" Command="{Binding DataContext.RemoveDownloadCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
-                                        ToolTip="Remove from list (keeps the file)" AutomationProperties.Name="Remove from list" Margin="0,0,2,0"
-                                        Visibility="{Binding CanBeRemoved, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <ContentControl Style="{StaticResource LucideIcon}" Content="{StaticResource Icon.Cancel}" Width="15" Height="15"/>
-                                </Button>
-
                             </StackPanel>
                         </Grid>
 
@@ -261,6 +367,17 @@
                     </Grid>
                 </Grid>
             </Border>
+            <DataTemplate.Triggers>
+                <!-- Plain setters, instant: two OR-ed triggers cannot drive one storyboard without cancelling each other. -->
+                <Trigger SourceName="CardRoot" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="RevealActions" Property="Opacity" Value="1"/>
+                    <Setter TargetName="MetaBadge" Property="Opacity" Value="0"/>
+                </Trigger>
+                <Trigger SourceName="CardRoot" Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter TargetName="RevealActions" Property="Opacity" Value="1"/>
+                    <Setter TargetName="MetaBadge" Property="Opacity" Value="0"/>
+                </Trigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <Style x:Key="DownloadListItemContainer" TargetType="ListBoxItem">
@@ -417,12 +534,37 @@
         <!-- Queue -->
         <Grid Grid.Row="3">
             <!-- Nothing in the queue yet -->
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420"
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560"
                         Visibility="{Binding HasDownloads, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}">
-                <ContentControl Style="{StaticResource LucideIconLarge}" Content="{StaticResource Icon.Download}" Width="40" Height="40" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center"/>
-                <TextBlock Text="No downloads yet" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
-                <TextBlock Text="Click Download on a video in your browser and it will show up here."
-                           FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
+                <!-- One quiet tile (a single visual), a promise, and the three steps that fill this screen. -->
+                <Border Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center" Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1">
+                    <ContentControl Style="{StaticResource LucideIconLarge}" Content="{StaticResource Icon.Download}" Width="28" Height="28" Foreground="{DynamicResource AccentBrush}"/>
+                </Border>
+                <TextBlock Text="No downloads yet" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,24,0,6"/>
+                <TextBlock Text="Start one from your browser:" FontSize="13.5" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,22,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,28,0">
+                        <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SurfaceHoverBrush}" Margin="0,0,10,0">
+                            <TextBlock Text="1" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Open a video" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,28,0">
+                        <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SurfaceHoverBrush}" Margin="0,0,10,0">
+                            <TextBlock Text="2" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Click Download" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SurfaceHoverBrush}" Margin="0,0,10,0">
+                            <TextBlock Text="3" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Watch it appear here" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock Text="YouTube, Instagram, Facebook and more. Downloads keep running when you close the window." FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,26,0,0"/>
             </StackPanel>
 
             <!-- A filter tab has no matches -->

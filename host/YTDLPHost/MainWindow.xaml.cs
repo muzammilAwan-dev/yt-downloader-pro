@@ -424,7 +424,9 @@ namespace YTDLPHost
                 if (!IsActive || (button.IsVisible && button.IsEnabled)) return;
                 var focused = Keyboard.FocusedElement as DependencyObject;
                 if (focused != null && !ReferenceEquals(focused, this) && !ReferenceEquals(focused, button) && !card.IsAncestorOf(focused)) return;
-                var next = FindVisualChildren<Button>(card).FirstOrDefault(b => b.IsVisible && b.IsEnabled && b.Focusable);
+                // The log / cancel / remove buttons (Tag "reveal") sit first in the visual tree; the main action (Resume, Show in folder...) is what the user expects.
+                var candidates = FindVisualChildren<Button>(card).Where(b => b.IsVisible && b.IsEnabled && b.Focusable).ToList();
+                var next = candidates.FirstOrDefault(b => !Equals(b.Tag, "reveal")) ?? candidates.FirstOrDefault();
                 if (next != null) next.Focus();
                 else LimitsToggle.Focus();
             }));

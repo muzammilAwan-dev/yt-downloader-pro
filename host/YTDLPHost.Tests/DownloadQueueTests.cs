@@ -58,8 +58,23 @@ public class DownloadQueueTests
 
         h.Runner(0).Finish();
         await WaitFor(() => h.Queue.ActiveCount == 0, "slot freed");
-        Assert.True(h.Queue.TryHoldIfIdle());
+        // The queue looks for more work for a moment after a download ends and refuses a hold while it does: ask again until it is granted.
+        await WaitFor(() => h.Queue.TryHoldIfIdle(), "hold granted");
         h.Queue.Release();
+    }
+
+    [Fact]
+    public async Task A_hold_is_refused_while_a_download_is_being_started()
+    {
+        using var h = new QueueHarness(max: 1);
+        bool? holdGrantedMidStart = null;
+        // Runs inside the start, after the loop saw "not held" and before the runner is registered: the window a hold used to slip through.
+        h.OnCreate = (_, _) => holdGrantedMidStart = h.Queue.TryHoldIfIdle();
+        h.Add(Cmd(1));
+        h.Queue.Trigger();
+        await WaitFor(() => h.RunnerCount == 1, "runner");
+
+        Assert.False(holdGrantedMidStart);
     }
 
     [Fact]
@@ -410,10 +425,12 @@ public class DownloadQueueTests
     {
         private readonly TaskCompletionSource _finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+#pragma warning disable CS0067 // part of IDownloadRunner; some are never raised by this fake
         public event EventHandler<ProgressEventArgs>? OnProgressUpdate;
         public event EventHandler<CompleteEventArgs>? OnDownloadComplete;
         public event EventHandler<DownloadErrorEventArgs>? OnDownloadError;
         public event EventHandler<ExtractedInfoEventArgs>? OnInfoExtracted;
+#pragma warning restore CS0067
 
         public bool CompleteOnCancel { get; set; } = true;
         public Exception? ThrowOnExecute { get; set; }

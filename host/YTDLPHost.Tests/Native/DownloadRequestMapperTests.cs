@@ -17,6 +17,9 @@ public class DownloadRequestMapperTests
     public static IEnumerable<object[]> GoldenRows() =>
         GoldenCases.All.Select(c => new object[] { c.Name, c.RequestJson, c.ExpectedCommand });
 
+    public static IEnumerable<object[]> GoldenRequests() =>
+        GoldenCases.All.Select(c => new object[] { c.Name, c.RequestJson });
+
     private static DownloadRequest Request(string optionsJson, params string[] urls)
     {
         var list = string.Join(",", (urls.Length == 0 ? new[] { Url } : urls).Select(u => $"\"{u}\""));
@@ -56,8 +59,8 @@ public class DownloadRequestMapperTests
     }
 
     [Theory]
-    [MemberData(nameof(GoldenRows))]
-    public void The_command_string_round_trips_to_the_same_arguments_and_passes_the_validator(string name, string requestJson, string expectedCommand)
+    [MemberData(nameof(GoldenRequests))]
+    public void The_command_string_round_trips_to_the_same_arguments_and_passes_the_validator(string name, string requestJson)
     {
         var download = MapOne(RequestFromJson(requestJson));
 

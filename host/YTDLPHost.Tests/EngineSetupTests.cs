@@ -21,10 +21,12 @@ public class EngineSetupTests
 
     private sealed class InstantRunner : IDownloadRunner
     {
+#pragma warning disable CS0067 // part of IDownloadRunner; this fake never raises them
         public event EventHandler<ProgressEventArgs>? OnProgressUpdate;
         public event EventHandler<CompleteEventArgs>? OnDownloadComplete;
         public event EventHandler<DownloadErrorEventArgs>? OnDownloadError;
         public event EventHandler<ExtractedInfoEventArgs>? OnInfoExtracted;
+#pragma warning restore CS0067
         public Task ExecuteAsync(DownloadTask task) => Task.CompletedTask;
         public void Cancel() { }
         public void Dispose() { }

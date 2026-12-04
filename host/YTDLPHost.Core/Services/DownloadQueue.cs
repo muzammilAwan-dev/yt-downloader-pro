@@ -38,6 +38,7 @@ namespace YTDLPHost.Services
         private int _dirty;       // something changed since the loop last looked
         private int _engineReady; // yt-dlp/ffmpeg are installed, so downloads may start
         private int _held;        // an engine update is replacing yt-dlp: start nothing new until it is done
+        private int _starting;    // downloads being started right now: from before the hold check until the runner is registered in _active
         private int _disposed;
 
         /// <summary>An item was just switched to Downloading (UI thread, inside the selection step).</summary>
@@ -87,7 +88,10 @@ namespace YTDLPHost.Services
         {
             if (IsDisposed || Volatile.Read(ref _engineReady) == 0) return false;
             if (Interlocked.CompareExchange(ref _held, 1, 0) != 0) return false;
-            if (_active.Count == 0) return true;
+            // A start announces itself in _starting BEFORE it looks at _held; we set _held BEFORE we look at _starting and _active.
+            // So either the start sees the hold and backs off, or we see the start and refuse: a download can no longer slip in
+            // between the loop's "not held" check and its runner being registered.
+            if (_active.Count == 0 && Volatile.Read(ref _starting) == 0) return true;
 
             Release();
             return false;
@@ -126,13 +130,24 @@ namespace YTDLPHost.Services
                     int max = ReadMaxConcurrent();
                     bool startedAny = false;
 
-                    while (_active.Count < max && !IsDisposed && Volatile.Read(ref _held) == 0)
+                    while (_active.Count < max && !IsDisposed)
                     {
-                        var next = SelectAndMarkNext();
-                        if (next == null) break;
+                        // Announce the start first, then look at the hold (see TryHoldIfIdle).
+                        Interlocked.Increment(ref _starting);
+                        try
+                        {
+                            if (Volatile.Read(ref _held) != 0) break;
 
-                        StartItem(next);
-                        startedAny = true;
+                            var next = SelectAndMarkNext();
+                            if (next == null) break;
+
+                            StartItem(next);
+                            startedAny = true;
+                        }
+                        finally
+                        {
+                            Interlocked.Decrement(ref _starting);
+                        }
 
                         await Task.Delay(_startSpacing, _cts.Token).ConfigureAwait(false);
                     }

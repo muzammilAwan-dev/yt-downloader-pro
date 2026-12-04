@@ -24,6 +24,7 @@ public class CommandValidatorTests
     [InlineData(@"yt-dlp -f 'ba/b' -x --audio-format mp3 --audio-quality 0 -o 'C:\Users\me\Downloads\%(title)s_audio.mp3' 'https://youtu.be/abc'")]
     [InlineData("yt-dlp --download-sections '*00:01:15-00:01:25' --force-keyframes-at-cuts -o '~/Downloads/%(title)s_clip.mp4' 'https://youtu.be/abc'")]
     [InlineData("yt-dlp --write-subs --write-auto-subs --embed-subs --sub-langs 'en.*' --sleep-subtitles 5 'https://youtu.be/abc'")]
+    [InlineData("yt-dlp --write-subs --write-auto-subs --embed-subs --sub-langs 'en,en-orig,en-US,en-GB' 'https://youtu.be/abc'")]
     [InlineData("yt-dlp --yes-playlist --playlist-items '1-5,8' -o '~/Downloads/%(playlist_title)s/%(playlist_index)03d_%(title)s.mp4' 'https://youtu.be/abc'")]
     [InlineData("yt-dlp --sponsorblock-remove all 'https://youtu.be/abc'")]
     [InlineData("yt-dlp -S 'vcodec:h264,res,acodec:m4a' 'https://youtu.be/abc'")]

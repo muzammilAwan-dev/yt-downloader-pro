@@ -33,28 +33,13 @@ namespace YTDLPHost
     {
         private WindowMaterialService? _windowMaterial;
 
-        private enum QueueFilter { All, Active, Done, Failed }
-
-        private QueueFilter _filter = QueueFilter.All;
         private MainViewModel? _vm;
-        private ICollectionView? _view;
-        private readonly HashSet<DownloadItemViewModel> _hooked = new();
-        private bool _refreshQueued;
-
-        private readonly DispatcherTimer _toastTimer = new();
-
-        // Total speed in the footer, refreshed once a second
-        private readonly DispatcherTimer _speedTimer = new() { Interval = TimeSpan.FromSeconds(1) };
-        private Action? _toastAction;
 
         public MainWindow()
         {
             InitializeComponent();
             FitToWorkArea();
             Loaded += OnLoaded;
-            _toastTimer.Tick += (s, e) => HideToast();
-
-            _speedTimer.Tick += OnSpeedTick;
         }
 
         /// <summary>
@@ -84,31 +69,10 @@ namespace YTDLPHost
         {
             if (_vm != null || DataContext is not MainViewModel vm) return;
 
+            // Filter, counts, footer, Limits label and the toast text all come from vm.Queue and vm.Toast (Core, shared with the Avalonia app) through bindings.
             _vm = vm;
             vm.RequestScrollToItem += OnRequestScrollToItem;
-            vm.PropertyChanged += (s, args) =>
-            {
-                if (args.PropertyName == nameof(MainViewModel.StatusText))
-                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(UpdateFooter));
-            };
-
-            // Filter tabs work on the default view of the same collection the list is bound to, so no ViewModel change is needed.
-            _view = CollectionViewSource.GetDefaultView(vm.Downloads);
-            _view.Filter = FilterDownload;
-
-            // Live filtering re-checks a card only when its status changes. Calling Refresh() instead rebuilds every card in the
-            // list, which made the whole queue flicker and reset the scroll position each time a download changed state.
-            if (_view is ICollectionViewLiveShaping live && live.CanChangeLiveFiltering)
-            {
-                live.LiveFilteringProperties.Add(nameof(DownloadItemViewModel.StatusLabel));
-                live.IsLiveFiltering = true;
-            }
-            vm.Downloads.CollectionChanged += OnDownloadsChanged;
-            foreach (var item in vm.Downloads.ToList()) Hook(item);
-
-            RefreshQueueView();
-            UpdateLimitsSummary();
-            _speedTimer.Start();
+            vm.Toast.PropertyChanged += OnToastChanged;
         }
 
         private void OnRequestScrollToItem(object? sender, DownloadItemViewModel item)
@@ -116,231 +80,31 @@ namespace YTDLPHost
             // The ListBox will automatically show the item due to selection behavior
         }
 
-        // ---------------------------------------------------------------- Queue filter + counts
-
-        private bool FilterDownload(object obj)
-        {
-            if (obj is not DownloadItemViewModel d) return true;
-            var status = d.Task.Status;
-            return _filter switch
-            {
-                QueueFilter.Active => status == DownloadStatus.Queued || status == DownloadStatus.Downloading || status == DownloadStatus.Paused,
-                QueueFilter.Done => status == DownloadStatus.Completed,
-                QueueFilter.Failed => status == DownloadStatus.Error,
-                _ => true
-            };
-        }
+        // ---------------------------------------------------------------- Queue filter (everything else comes from QueueViewModel by binding)
 
         private void OnFilterChecked(object sender, RoutedEventArgs e)
         {
-            if (ReferenceEquals(sender, ActiveTab)) _filter = QueueFilter.Active;
-            else if (ReferenceEquals(sender, DoneTab)) _filter = QueueFilter.Done;
-            else if (ReferenceEquals(sender, FailedTab)) _filter = QueueFilter.Failed;
-            else _filter = QueueFilter.All;
+            // Also fires while the XAML loads, before the window has its view model.
+            if (DataContext is not MainViewModel vm) return;
 
-            if (_view == null) return; // fires once while the XAML loads, before the window is ready
-            _view.Refresh();
-            RefreshQueueView();
+            vm.Queue.Filter = ReferenceEquals(sender, ActiveTab) ? QueueFilter.Active
+                : ReferenceEquals(sender, DoneTab) ? QueueFilter.Done
+                : ReferenceEquals(sender, FailedTab) ? QueueFilter.Failed
+                : QueueFilter.All;
         }
 
-        private void OnDownloadsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        // ---------------------------------------------------------------- Toast (text, action and timing are ToastViewModel's; only the fade lives here)
+
+        private void ShowToast(string message, string? actionLabel = null, Action? action = null) => _vm?.Toast.Show(message, actionLabel, action);
+
+        private void OnToastChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.Action == NotifyCollectionChangedAction.Reset && _vm != null)
-            {
-                foreach (var item in _vm.Downloads.ToList()) Hook(item);
-            }
-            if (e.OldItems != null)
-            {
-                foreach (var item in e.OldItems.OfType<DownloadItemViewModel>()) Unhook(item);
-            }
-            if (e.NewItems != null)
-            {
-                foreach (var item in e.NewItems.OfType<DownloadItemViewModel>()) Hook(item);
-            }
-            ScheduleRefresh();
+            if (e.PropertyName != nameof(ToastViewModel.IsVisible) || _vm == null) return;
+            if (_vm.Toast.IsVisible) ShowToastVisual(); else HideToastVisual();
         }
 
-        private void Hook(DownloadItemViewModel item)
+        private void ShowToastVisual()
         {
-            if (_hooked.Add(item)) item.PropertyChanged += OnItemPropertyChanged;
-        }
-
-        private void Unhook(DownloadItemViewModel item)
-        {
-            if (_hooked.Remove(item)) item.PropertyChanged -= OnItemPropertyChanged;
-        }
-
-        private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            // StatusLabel is raised once per status change (see DownloadItemViewModel.RefreshStateProperties).
-            if (e.PropertyName == nameof(DownloadItemViewModel.StatusLabel)) ScheduleRefresh();
-        }
-
-        // Status changes can arrive from background threads and in bursts, so coalesce them into one UI-thread refresh.
-        private void ScheduleRefresh()
-        {
-            if (_refreshQueued) return;
-            _refreshQueued = true;
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-            {
-                _refreshQueued = false;
-                RefreshQueueView();
-            }));
-        }
-
-        private void RefreshQueueView()
-        {
-            if (_vm == null) return;
-
-            int all = _vm.Downloads.Count, active = 0, done = 0, failed = 0, cancelled = 0;
-            _downloadingCount = 0; _waitingCount = 0; _pausedCount = 0;
-            foreach (var d in _vm.Downloads)
-            {
-                switch (d.Task.Status)
-                {
-                    case DownloadStatus.Queued:
-                        active++; _waitingCount++;
-                        break;
-                    case DownloadStatus.Downloading:
-                        active++; _downloadingCount++;
-                        break;
-                    case DownloadStatus.Paused:
-                        active++; _pausedCount++;
-                        break;
-                    case DownloadStatus.Completed:
-                        done++;
-                        break;
-                    case DownloadStatus.Error:
-                        failed++;
-                        break;
-                    case DownloadStatus.Cancelled:
-                        cancelled++;
-                        break;
-                }
-            }
-
-            // Filters only earn their place once there is a longer list to sort through; with a few cards they are just noise.
-            bool showFilters = all >= 4;
-            FilterTrack.Visibility = showFilters ? Visibility.Visible : Visibility.Collapsed;
-            if (!showFilters && _filter != QueueFilter.All) AllTab.IsChecked = true;
-
-            ClearFinishedButton.Visibility = done + cancelled > 0 ? Visibility.Visible : Visibility.Collapsed;
-            UpdateFooter();
-
-            AllTab.Tag = all.ToString();
-            ActiveTab.Tag = active.ToString();
-            DoneTab.Tag = done.ToString();
-            FailedTab.Tag = failed.ToString();
-
-            bool filteredEmpty = all > 0 && _view != null && _view.IsEmpty;
-            FilterEmptyText.Visibility = filteredEmpty ? Visibility.Visible : Visibility.Collapsed;
-            if (filteredEmpty)
-            {
-                FilterEmptyText.Text = _filter switch
-                {
-                    QueueFilter.Active => "Nothing is downloading right now.",
-                    QueueFilter.Done => "No completed downloads yet.",
-                    QueueFilter.Failed => "No failed downloads. Nice.",
-                    _ => ""
-                };
-            }
-        }
-
-        // ---------------------------------------------------------------- Total speed (footer)
-
-        private void OnSpeedTick(object? sender, EventArgs e)
-        {
-            if (_vm == null) return;
-
-            double total = 0;
-            foreach (var d in _vm.Downloads)
-            {
-                // Merging / converting moves no bytes, so it adds no speed.
-                if (d.Task.Status == DownloadStatus.Downloading && !d.IsProcessing) total += RateMath.ParseRate(d.Task.Speed);
-            }
-
-            if (total > 0)
-            {
-                var (value, unit) = RateMath.Format(total);
-                FooterSpeedText.Text = $"\u2193 {value} {unit}";
-                FooterSpeedText.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                FooterSpeedText.Visibility = Visibility.Collapsed;
-            }
-        }
-
-        // ---------------------------------------------------------------- Footer + clearing
-
-        private int _downloadingCount, _waitingCount, _pausedCount;
-
-        /// <summary>
-        /// The footer says what the queue is doing right now ("1 downloading · 2 waiting") instead of the last event
-        /// ("Added: Fetching video..."). Real messages from the app (engine updates, network errors) still show as they are.
-        /// </summary>
-        private void UpdateFooter()
-        {
-            if (_vm == null) return;
-
-            string message = _vm.StatusText ?? "";
-            bool generic = message.Length == 0 || message == "Ready" || message == "All downloads complete" ||
-                           message.StartsWith("Added:", StringComparison.Ordinal) || message.StartsWith("Downloading:", StringComparison.Ordinal);
-
-            if (generic)
-            {
-                var parts = new List<string>();
-                if (_downloadingCount > 0) parts.Add($"{_downloadingCount} downloading");
-                if (_waitingCount > 0) parts.Add($"{_waitingCount} waiting");
-                if (_pausedCount > 0) parts.Add($"{_pausedCount} paused");
-
-                message = parts.Count > 0
-                    ? string.Join(" \u00B7 ", parts)
-                    : (_vm.Downloads.Count == 0 ? "Ready" : "All downloads finished");
-            }
-
-            FooterText.Text = message;
-        }
-
-        private void OnClearFinishedClick(object sender, RoutedEventArgs e)
-        {
-            if (_vm == null) return;
-            var finished = _vm.Downloads
-                .Where(d => d.Task.Status == DownloadStatus.Completed || d.Task.Status == DownloadStatus.Cancelled)
-                .ToList();
-            foreach (var item in finished) _vm.RemoveDownloadCommand.Execute(item);
-        }
-
-        // ---------------------------------------------------------------- Limits panel
-
-        private void UpdateLimitsSummary()
-        {
-            if (_vm == null) return;
-
-            string speed = (_vm.Settings.SpeedLimit ?? "0").Trim();
-            bool capped = speed.Length > 0 && speed != "0";
-
-            // A speed cap is the one setting that quietly changes behaviour, so it is the one worth showing on the button.
-            LimitsSummaryText.Text = capped ? $"Limit {speed.ToUpperInvariant()}/s" : "Limits";
-            LimitsToggle.ToolTip = $"{_vm.Settings.MaxConcurrentDownloads} downloads at once \u00B7 {(capped ? speed.ToUpperInvariant() + "/s speed limit" : "no speed limit")}";
-        }
-
-        private void OnSaveLimitsClick(object sender, RoutedEventArgs e)
-        {
-            // The Save command runs right after this handler (and may clamp or reject values), so read the settings afterwards.
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(UpdateLimitsSummary));
-        }
-
-        // ---------------------------------------------------------------- Toast (replaces light-themed message boxes)
-
-        private void ShowToast(string message, string? actionLabel = null, Action? action = null)
-        {
-            _toastTimer.Stop();
-            ToastText.Text = message;
-            _toastAction = action;
-            ToastActionButton.Content = actionLabel == null ? null : new TextBlock { Text = actionLabel };
-            ToastActionButton.Visibility = actionLabel == null ? Visibility.Collapsed : Visibility.Visible;
-
             ToastHost.Visibility = Visibility.Visible;
             if (SystemParameters.ClientAreaAnimation)
                 ToastHost.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
@@ -349,14 +113,10 @@ namespace YTDLPHost
                 ToastHost.BeginAnimation(OpacityProperty, null);
                 ToastHost.Opacity = 1;
             }
-
-            _toastTimer.Interval = TimeSpan.FromSeconds(actionLabel == null ? 3.5 : 7);
-            _toastTimer.Start();
         }
 
-        private void HideToast()
+        private void HideToastVisual()
         {
-            _toastTimer.Stop();
             if (!SystemParameters.ClientAreaAnimation)
             {
                 ToastHost.BeginAnimation(OpacityProperty, null);
@@ -372,13 +132,7 @@ namespace YTDLPHost
             ToastHost.BeginAnimation(OpacityProperty, fade);
         }
 
-        private void OnToastActionClick(object sender, RoutedEventArgs e)
-        {
-            var action = _toastAction;
-            _toastAction = null;
-            HideToast();
-            action?.Invoke();
-        }
+        private void OnToastActionClick(object sender, RoutedEventArgs e) => _vm?.Toast.RunAction();
 
         // ---------------------------------------------------------------- Cards
 
@@ -458,8 +212,6 @@ namespace YTDLPHost
 
         protected override void OnClosed(EventArgs e)
         {
-            _speedTimer.Stop();
-            _toastTimer.Stop();
             _windowMaterial?.Dispose();
             base.OnClosed(e);
         }

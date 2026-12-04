@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:YTDLPHost.ViewModels;assembly=YTDLPHost.Core"
+        xmlns:svc="clr-namespace:YTDLPHost.Services;assembly=YTDLPHost.Core"
         mc:Ignorable="d"
         Title="YT Downloader Pro"
         Icon="Assets/icon.ico"
@@ -405,7 +406,7 @@
             <Setter Property="Height" Value="8"/>
             <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}"/>
             <Style.Triggers>
-                <DataTrigger Binding="{Binding ActiveDownloadCount, Converter={StaticResource CountToBoolConverter}}" Value="True">
+                <DataTrigger Binding="{Binding Queue.IsBusy}" Value="True">
                     <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
                 </DataTrigger>
             </Style.Triggers>
@@ -434,10 +435,10 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <ToggleButton x:Name="LimitsToggle" Style="{StaticResource ToolbarToggleStyle}" Margin="0,0,8,0" ToolTip="Choose how many downloads run at once and cap the speed" AutomationProperties.Name="Download limits">
+                <ToggleButton x:Name="LimitsToggle" Style="{StaticResource ToolbarToggleStyle}" Margin="0,0,8,0" ToolTip="{Binding Queue.LimitsTooltip}" AutomationProperties.Name="Download limits">
                     <StackPanel Orientation="Horizontal">
                         <ContentControl Style="{StaticResource LucideIcon}" Content="{StaticResource Icon.Sliders}" Width="16" Height="16" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="LimitsSummaryText" Text="Limits" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Queue.LimitsLabel}" VerticalAlignment="Center"/>
                     </StackPanel>
                 </ToggleButton>
                 <Button Style="{StaticResource IconButtonStyle}" Click="OnMinimizeToTrayClick" ToolTip="Hide to the system tray (downloads keep running)" AutomationProperties.Name="Hide to tray" x:Name="MinimizeTrayButton">
@@ -451,12 +452,17 @@
 
         <!-- Filter tabs: only appear once the list is long enough to need them -->
         <Border x:Name="FilterTrack" Grid.Row="1" HorizontalAlignment="Left" Margin="22,0,22,14" Background="{DynamicResource SurfaceBrush}"
-                BorderBrush="{DynamicResource CardContourBrush}" BorderThickness="1" CornerRadius="{StaticResource SurfaceCornerRadius}" Padding="2" Visibility="Collapsed">
+                BorderBrush="{DynamicResource CardContourBrush}" BorderThickness="1" CornerRadius="{StaticResource SurfaceCornerRadius}" Padding="2"
+                Visibility="{Binding Queue.ShowFilters, Converter={StaticResource BoolToVisibilityConverter}}">
             <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="AllTab" Style="{StaticResource FilterTabStyle}" Content="All" Tag="0" GroupName="QueueFilter" IsChecked="True" Checked="OnFilterChecked"/>
-                <RadioButton x:Name="ActiveTab" Style="{StaticResource FilterTabStyle}" Content="Active" Tag="0" GroupName="QueueFilter" Checked="OnFilterChecked"/>
-                <RadioButton x:Name="DoneTab" Style="{StaticResource FilterTabStyle}" Content="Completed" Tag="0" GroupName="QueueFilter" Checked="OnFilterChecked"/>
-                <RadioButton x:Name="FailedTab" Style="{StaticResource FilterTabStyle}" Content="Failed" Tag="0" GroupName="QueueFilter" Checked="OnFilterChecked"/>
+                <RadioButton x:Name="AllTab" Style="{StaticResource FilterTabStyle}" Content="All" Tag="{Binding Queue.AllCount}" GroupName="QueueFilter"
+                             IsChecked="{Binding Queue.Filter, Mode=OneWay, Converter={StaticResource EqualityToBoolConverter}, ConverterParameter={x:Static svc:QueueFilter.All}}" Checked="OnFilterChecked"/>
+                <RadioButton x:Name="ActiveTab" Style="{StaticResource FilterTabStyle}" Content="Active" Tag="{Binding Queue.ActiveCount}" GroupName="QueueFilter"
+                             IsChecked="{Binding Queue.Filter, Mode=OneWay, Converter={StaticResource EqualityToBoolConverter}, ConverterParameter={x:Static svc:QueueFilter.Active}}" Checked="OnFilterChecked"/>
+                <RadioButton x:Name="DoneTab" Style="{StaticResource FilterTabStyle}" Content="Completed" Tag="{Binding Queue.DoneCount}" GroupName="QueueFilter"
+                             IsChecked="{Binding Queue.Filter, Mode=OneWay, Converter={StaticResource EqualityToBoolConverter}, ConverterParameter={x:Static svc:QueueFilter.Done}}" Checked="OnFilterChecked"/>
+                <RadioButton x:Name="FailedTab" Style="{StaticResource FilterTabStyle}" Content="Failed" Tag="{Binding Queue.FailedCount}" GroupName="QueueFilter"
+                             IsChecked="{Binding Queue.Filter, Mode=OneWay, Converter={StaticResource EqualityToBoolConverter}, ConverterParameter={x:Static svc:QueueFilter.Failed}}" Checked="OnFilterChecked"/>
             </StackPanel>
         </Border>
 
@@ -508,7 +514,7 @@
                 <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Margin="0,10,0,0" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
                            Text="Speed limit: 0 means unlimited; or type a value such as 500K, 2.5M or 10M. Changes also apply to downloads already running."/>
 
-                <Button Grid.Column="3" Style="{StaticResource AccentButtonStyle}" Content="Save limits" Command="{Binding SaveSettingsCommand}" Click="OnSaveLimitsClick"
+                <Button Grid.Column="3" Style="{StaticResource AccentButtonStyle}" Content="Save limits" Command="{Binding SaveSettingsCommand}"
                         VerticalAlignment="Bottom" ToolTip="Save these limits and the folder below"/>
 
                 <!-- Cross-platform branch (2.5b): where downloads started from the browser are saved -->
@@ -568,11 +574,11 @@
             </StackPanel>
 
             <!-- A filter tab has no matches -->
-            <TextBlock x:Name="FilterEmptyText" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"
+            <TextBlock x:Name="FilterEmptyText" Text="{Binding Queue.FilterEmptyText}" Visibility="{Binding Queue.IsFilterEmpty, Converter={StaticResource BoolToVisibilityConverter}}" VerticalAlignment="Center" HorizontalAlignment="Center"
                        FontSize="13" Foreground="{DynamicResource TextMutedBrush}"/>
 
             <!-- ListBox scrolls on its own (no outer ScrollViewer), pixel-smooth -->
-             <ListBox ItemsSource="{Binding Downloads}" ItemTemplate="{StaticResource DownloadItemTemplate}" ItemContainerStyle="{StaticResource DownloadListItemContainer}"
+             <ListBox ItemsSource="{Binding Queue.Visible}" ItemTemplate="{StaticResource DownloadItemTemplate}" ItemContainerStyle="{StaticResource DownloadListItemContainer}"
                       KeyboardNavigation.TabNavigation="Continue" AutomationProperties.Name="Downloads" GotKeyboardFocus="OnQueueKeyboardFocus"
                      Padding="22,2,10,14" ScrollViewer.CanContentScroll="False" Visibility="{Binding HasDownloads, Converter={StaticResource BoolToVisibilityConverter}}"
                      Focusable="False"/>
@@ -585,9 +591,10 @@
                     <DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity="0.3" Color="Black"/>
                 </Border.Effect>
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="ToastText" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" MaxWidth="520" TextWrapping="Wrap"
+                    <TextBlock x:Name="ToastText" Text="{Binding Toast.Message}" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" MaxWidth="520" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite"/>
-                    <Button x:Name="ToastActionButton" Style="{StaticResource LinkButtonStyle}" Click="OnToastActionClick" Margin="16,0,0,0" Visibility="Collapsed"/>
+                    <Button x:Name="ToastActionButton" Style="{StaticResource LinkButtonStyle}" Click="OnToastActionClick" Margin="16,0,0,0"
+                            Content="{Binding Toast.ActionLabel}" Visibility="{Binding Toast.HasAction, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 </StackPanel>
             </Border>
         </Grid>
@@ -601,12 +608,13 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <Ellipse Style="{StaticResource ActivityDotStyle}" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="FooterText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="FooterText" Text="{Binding Queue.FooterText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="ClearFinishedButton" Style="{StaticResource QuietLinkStyle}" Content="Clear finished" Click="OnClearFinishedClick" Visibility="Collapsed" Margin="0,0,18,0"
+                    <Button x:Name="ClearFinishedButton" Style="{StaticResource QuietLinkStyle}" Content="Clear finished" Command="{Binding ClearFinishedCommand}"
+                            Visibility="{Binding Queue.CanClearFinished, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,18,0"
                             ToolTip="Remove completed and cancelled downloads from this list (files stay on disk)"/>
-                    <TextBlock x:Name="FooterSpeedText" Visibility="Collapsed" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                    <TextBlock x:Name="FooterSpeedText" Text="{Binding Queue.FooterSpeedText}" Visibility="{Binding Queue.HasFooterSpeed, Converter={StaticResource BoolToVisibilityConverter}}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
                                Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" ToolTip="Total download speed"/>
                 </StackPanel>
             </Grid>

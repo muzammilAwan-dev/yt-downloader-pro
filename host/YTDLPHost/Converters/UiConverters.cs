@@ -34,4 +34,12 @@ namespace YTDLPHost.Converters
             throw new NotImplementedException();
         }
     }
+
+    /// <summary>True when the bound value equals the converter parameter (a filter tab is checked when the queue filter is its filter). One way only.</summary>
+    public class EqualityToBoolConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => Equals(value, parameter);
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+    }
 }

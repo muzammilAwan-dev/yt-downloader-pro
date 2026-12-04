@@ -144,6 +144,7 @@
             <converters:CountToTextConverter x:Key="CountToTextConverter"/>
             <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
             <converters:CountToBoolConverter x:Key="CountToBoolConverter"/>
+            <converters:EqualityToBoolConverter x:Key="EqualityToBoolConverter"/>
 
             <Style TargetType="Window">
                 <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>

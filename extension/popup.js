@@ -312,8 +312,9 @@
 
       await executeCommand(buildYtDlpCommand(targetUrl));
 
-      // AUTO-UNCHECK FIX: Silently reset highly-situational toggles
-      elements.cookiesToggle.checked = false;
+      // AUTO-UNCHECK FIX: Silently reset highly-situational toggles. Subtitles are asked for per download; "Bypass Age & Bot issue"
+      // is a standing choice and stays on until the user turns it off.
+      elements.subsToggle.checked = false;
       elements.playlistToggle.checked = false;
 
       // ADDED: Clears crop times since they are strictly video-specific
@@ -321,7 +322,7 @@
       elements.endTime.value = '';
 
       await chrome.storage.sync.set({
-          useCookies: false,
+          embedSubs: false,
           downloadPlaylist: false,
           useCrop: false
       });
@@ -377,7 +378,7 @@
     }
 
     const subOptions = (settings.embedSubs && settings.resolution !== 'audio')
-        ? '--write-subs --write-auto-subs --embed-subs --sub-langs "en.*"  '
+        ? '--write-subs --write-auto-subs --embed-subs --sub-langs "en,en-orig,en-US,en-GB"  '
         : '';
 
     let playlistOptions = '--no-playlist ';

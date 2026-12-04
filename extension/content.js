@@ -892,14 +892,15 @@
       }
       await launchDownload(resolution, wantsSubs, wantsPlaylist, wantsCookies, wantsItems, isCropped, sTime, eTime, feedUrl);
 
-      // AUTO-UNCHECK FIX: Visually clear situational checkboxes
-      const cookiesToggle = document.getElementById('float-cookies');
+      // AUTO-UNCHECK FIX: Visually clear situational checkboxes. Subtitles are asked for per download, so they go off again;
+      // "Bypass Age & Bot Lock" is a standing choice and stays on until the user turns it off.
+      const subsToggle = document.getElementById('float-subs');
       const playlistToggle = document.getElementById('float-playlist');
       const cropToggle = document.getElementById('float-crop');
       const startInput = document.getElementById('float-start-time');
       const endInput = document.getElementById('float-end-time');
 
-      if (cookiesToggle) cookiesToggle.checked = false;
+      if (subsToggle) subsToggle.checked = false;
 
       if (playlistToggle) {
           playlistToggle.checked = false;
@@ -917,7 +918,7 @@
       if (endInput) endInput.value = '';
 
       chrome.storage.sync.set({
-          useCookies: false,
+          embedSubs: false,
           downloadPlaylist: false,
           useCrop: false
       });
@@ -972,7 +973,7 @@
     }
 
     const subCmd = (wantsSubs && resolution !== 'audio' && SITE.features.subtitles)
-        ? '--write-subs --write-auto-subs --embed-subs --sub-langs "en.*"  '
+        ? '--write-subs --write-auto-subs --embed-subs --sub-langs "en,en-orig,en-US,en-GB"  '
         : '';
 
     let plCmd = '--no-playlist ';

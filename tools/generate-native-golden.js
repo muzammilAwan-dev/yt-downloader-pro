@@ -41,7 +41,7 @@ function legacySingle(c) {            // === content.js launchDownload (statemen
     cropperCmd = `--download-sections "*${startSec}-${endSec}" ${SITE.cropKeyframeCuts === false ? '' : '--force-keyframes-at-cuts '}`;
   }
   const subCmd = (wantsSubs && resolution !== 'audio' && SITE.features.subtitles)
-    ? '--write-subs --write-auto-subs --embed-subs --sub-langs "en.*" --sleep-subtitles 5 ' : '';
+    ? '--write-subs --write-auto-subs --embed-subs --sub-langs "en.*"  ' : '';
   let plCmd = '--no-playlist ';
   if (wantsPlaylist && SITE.features.playlist) {
     plCmd = '--yes-playlist ';

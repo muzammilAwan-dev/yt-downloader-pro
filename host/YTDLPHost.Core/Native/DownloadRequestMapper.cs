@@ -103,7 +103,7 @@ namespace YTDLPHost.Native
             }
 
             if (o.Subs && !audio)
-                args.AddRange(new[] { "--write-subs", "--write-auto-subs", "--embed-subs", "--sub-langs", "en.*", "--sleep-subtitles", "5" });
+                args.AddRange(new[] { "--write-subs", "--write-auto-subs", "--embed-subs", "--sub-langs", "en.*" });
 
             if (o.Playlist)
             {

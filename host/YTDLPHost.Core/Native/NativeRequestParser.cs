@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+using YTDLPHost.Subtitles;
+
 namespace YTDLPHost.Native
 {
     /// <summary>
@@ -41,6 +43,8 @@ namespace YTDLPHost.Native
                         return Ok(new HelloRequest(id), id);
                     case "download":
                         return Ok(ParseDownload(id, root), id);
+                    case "list_subs":
+                        return Ok(ParseListSubs(id, root), id);
                     default:
                         throw new FieldException(NativeErrorCode.BadType, $"unknown message type '{Clip(type)}'", "type");
                 }
@@ -76,6 +80,15 @@ namespace YTDLPHost.Native
             DownloadAuth? auth = root.Optional("auth") is JsonElement authElement ? ParseAuth(new Obj(authElement, "auth.")) : null;
 
             return new DownloadRequest(id, urls, options, auth);
+        }
+
+        private static ListSubsRequest ParseListSubs(string id, Obj root)
+        {
+            root.RejectUnknown("v", "id", "type", "url", "auth");
+
+            string url = ValidateUrl(root.Required("url"), "url");
+            DownloadAuth? auth = root.Optional("auth") is JsonElement authElement ? ParseAuth(new Obj(authElement, "auth.")) : null;
+            return new ListSubsRequest(id, url, auth);
         }
 
         private static List<string> ParseUrls(JsonElement element)
@@ -117,7 +130,7 @@ namespace YTDLPHost.Native
         {
             o.RejectUnknown("quality", "audioFormat", "subs", "compat", "sponsorBlock", "embedMetadata", "embedThumbnail",
                             "playlist", "playlistItems", "trim", "concurrentFragments", "custom", "job", "archiveName",
-                            "cropKeyframeCuts", "uniqueFilename");
+                            "cropKeyframeCuts", "uniqueFilename", "subtitleTracks");
 
             string quality = o.RequiredString("quality", 8);
             if (quality != "audio" && quality != "custom")
@@ -131,6 +144,7 @@ namespace YTDLPHost.Native
             if (!AudioFormats.Contains(audioFormat)) throw Bad("options.audioFormat", "is not a supported audio format");
 
             bool subs = o.OptionalBool("subs", false);
+            var subtitleTracks = ParseSubtitleTracks(o, subs);
             bool sponsorBlock = o.OptionalBool("sponsorBlock", false);
             bool playlist = o.OptionalBool("playlist", false);
             string? playlistItems = EmptyToNull(o.OptionalString("playlistItems", 200));
@@ -178,7 +192,38 @@ namespace YTDLPHost.Native
                 subs, o.OptionalBool("compat", false), sponsorBlock,
                 o.OptionalBool("embedMetadata", false), o.OptionalBool("embedThumbnail", true),
                 playlist, playlistItems, trim, fragments, custom, job, archiveName,
-                o.OptionalBool("cropKeyframeCuts", true), o.OptionalBool("uniqueFilename", false));
+                o.OptionalBool("cropKeyframeCuts", true), o.OptionalBool("uniqueFilename", false),
+                subtitleTracks);
+        }
+
+        private static List<SubtitleSelection>? ParseSubtitleTracks(Obj o, bool subs)
+        {
+            if (o.Optional("subtitleTracks") is not JsonElement element) return null;
+            if (element.ValueKind != JsonValueKind.Array) throw Wrong("options.subtitleTracks", "an array");
+
+            int count = element.GetArrayLength();
+            if (count == 0) return null;
+            if (count > SubtitlePlanner.MaxSelected) throw Bad("options.subtitleTracks", $"can name at most {SubtitlePlanner.MaxSelected} tracks");
+            if (!subs) throw Bad("options.subtitleTracks", "needs options.subs to be true");
+
+            var tracks = new List<SubtitleSelection>(count);
+            int index = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                var t = new Obj(item, $"options.subtitleTracks[{index}].");
+                t.RejectUnknown("lang", "kind");
+
+                string lang = t.RequiredString("lang", 32);
+                if (!SubtitleLang.IsValid(lang)) throw Bad($"options.subtitleTracks[{index}].lang", "must be a language code such as en or zh-Hans");
+
+                string kind = t.RequiredString("kind", 16);
+                if (!SubtitleKinds.TryParseWire(kind, out var parsedKind))
+                    throw Bad($"options.subtitleTracks[{index}].kind", "must be 'uploaded', 'auto' or 'translated'");
+
+                tracks.Add(new SubtitleSelection(lang, parsedKind));
+                index++;
+            }
+            return tracks;
         }
 
         private static TrimRange? ParseTrim(Obj t)

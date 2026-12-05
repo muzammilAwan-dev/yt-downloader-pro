@@ -1,3 +1,5 @@
+using YTDLPHost.Subtitles;
+
 namespace YTDLPHost.Native
 {
     /// <summary>Constants of the browser &lt;-&gt; host message contract (version 1). See docs/NATIVE_PROTOCOL.md.</summary>
@@ -43,6 +45,7 @@ namespace YTDLPHost.Native
     /// <param name="Custom">Raw yt-dlp flags, only with Quality "custom"; they still go through the host's flag allowlist.</param>
     /// <param name="Job">"video" (one URL or playlist) or "channel" (profile / uploads job, needs an ArchiveName).</param>
     /// <param name="CropKeyframeCuts">Re-encode at the cut points (--force-keyframes-at-cuts). The extension sends false for sites that stream HLS (Twitch).</param>
+    /// <param name="SubtitleTracks">The tracks the user ticked (needs Subs). Null or empty: the old behaviour, English tracks chosen by the host.</param>
     /// <param name="UniqueFilename">Put the video id into the file name (sites whose captions repeat, such as TikTok).</param>
     public sealed record DownloadOptions(
         string Quality,
@@ -60,7 +63,11 @@ namespace YTDLPHost.Native
         string Job,
         string? ArchiveName,
         bool CropKeyframeCuts,
-        bool UniqueFilename);
+        bool UniqueFilename,
+        IReadOnlyList<SubtitleSelection>? SubtitleTracks = null);
+
+    /// <summary>The extension asks which subtitle tracks a video offers (it shows them as a list before the download is started).</summary>
+    public sealed record ListSubsRequest(string Id, string Url, DownloadAuth? Auth) : NativeRequest(Id);
 
     public sealed record DownloadRequest(string Id, IReadOnlyList<string> Urls, DownloadOptions Options, DownloadAuth? Auth) : NativeRequest(Id);
 

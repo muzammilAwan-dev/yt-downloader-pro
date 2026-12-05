@@ -43,9 +43,13 @@ namespace YTDLPHost.Services
         public static bool IsYoutubeCommand(string command) => YoutubeUrlRegex.IsMatch(command);
 
         /// <exception cref="FormatException">The command has an unclosed quote.</exception>
-        public static YtDlpInvocation Build(string command, YtDlpEnvironment env)
+        public static YtDlpInvocation Build(string command, YtDlpEnvironment env) =>
+            Build(CommandTokenizer.Tokenize(command.Trim()) ?? throw new FormatException("The command has an unclosed quote."), env);
+
+        /// <summary>The same, for arguments that are already split (the host's own runs: listing and subtitles). The list is not modified.</summary>
+        public static YtDlpInvocation Build(IReadOnlyList<string> tokens, YtDlpEnvironment env)
         {
-            var args = CommandTokenizer.Tokenize(command.Trim()) ?? throw new FormatException("The command has an unclosed quote.");
+            var args = new List<string>(tokens);
             var appLog = new List<string>();
             var taskLog = new List<string>();
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using YTDLPHost.Models;
 using YTDLPHost.Services;
+using YTDLPHost.Subtitles;
 using YTDLPHost.ViewModels;
 
 namespace YTDLPHost.Native
@@ -29,8 +30,11 @@ namespace YTDLPHost.Native
         private readonly TimeSpan _pollInterval;
         private readonly SemaphoreSlim _writeGate = new(1, 1);
 
-        public NativeConnection(Stream stream, INativeDownloadSink sink, Func<MapperSettings> settings, string hostVersion, TimeSpan? pollInterval = null)
+        private readonly ISubtitleLister? _subtitles;
+
+        public NativeConnection(Stream stream, INativeDownloadSink sink, Func<MapperSettings> settings, string hostVersion, TimeSpan? pollInterval = null, ISubtitleLister? subtitles = null)
         {
+            _subtitles = subtitles;
             _stream = stream;
             _sink = sink;
             _settings = settings;
@@ -101,7 +105,38 @@ namespace YTDLPHost.Native
                 case DownloadRequest download:
                     await HandleDownloadAsync(download, cancellationToken, running).ConfigureAwait(false);
                     break;
+                case ListSubsRequest list:
+                    // Listing takes seconds (it asks YouTube): answer from a task so hello, downloads and cancels keep flowing meanwhile.
+                    running.Add(Task.Run(() => HandleListSubsAsync(list, cancellationToken), CancellationToken.None));
+                    break;
             }
+        }
+
+        private async Task HandleListSubsAsync(ListSubsRequest request, CancellationToken cancellationToken)
+        {
+            byte[] reply;
+            try
+            {
+                if (_subtitles == null)
+                {
+                    reply = NativeResponses.Error(request.Id, "This version of the host cannot list subtitles.");
+                }
+                else
+                {
+                    var listing = await _subtitles.ListAsync(request.Url, request.Auth, cancellationToken).ConfigureAwait(false);
+                    reply = NativeResponses.Subs(request.Id, listing);
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (SubtitleListException ex) { reply = NativeResponses.Error(request.Id, ex.Message); }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"[NATIVE] Listing subtitles failed unexpectedly: {ex.Message}");
+                reply = NativeResponses.Error(request.Id, "The subtitles could not be listed.");
+            }
+
+            try { await SendAsync(reply, cancellationToken).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException) { /* the shim went away */ }
         }
 
         private async Task HandleDownloadAsync(DownloadRequest request, CancellationToken cancellationToken, List<Task> running)

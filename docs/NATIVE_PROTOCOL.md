@@ -59,6 +59,7 @@ JSON `null` counts as "absent". Maximum JSON nesting depth: 8.
 | `options.custom` | raw yt-dlp flags, **required with** `quality: "custom"` and **only** then, max 4096 characters, no control characters. The host still checks them with its flag allowlist before use |
 | `options.cropKeyframeCuts` | boolean, default `true`: re-encode at the cut points (`--force-keyframes-at-cuts`). The extension sends `false` for sites that stream HLS (Twitch) |
 | `options.uniqueFilename` | boolean, default `false`: put the video id in the file name (TikTok-style repeated captions) |
+| `options.subtitleTracks` | optional, only with `subs: true`: the tracks the user ticked, at most 40, each `{"lang": "en", "kind": "uploaded"}`. `lang` is an exact subtitle key from a `subs` answer (letters, digits, `-`, `_`, at most 32); `kind` is `uploaded`, `auto` or `translated`. Empty or absent = the host's old behaviour. See `docs/SUBTITLES.md` |
 | `options.job` | `video` (default) or `channel`; a channel job needs `archiveName` (1-80 characters from `A-Z a-z 0-9 . _ -`), other jobs must not have one |
 | `auth.cookies` | Netscape cookie text, at most 2 MB, no NUL characters |
 | `auth.userAgent` | printable ASCII, at most 512 characters |
@@ -66,6 +67,17 @@ JSON `null` counts as "absent". Maximum JSON nesting depth: 8.
 A channel job refuses `subs`, `sponsorBlock`, `playlist`, `trim` and `quality: "custom"`.
 
 The extension never sends a **save folder**: it is the host setting `DownloadFolder` in `settings.json` (empty = `~/Downloads/YTDownloaderPro`). Until Phase 3 replaces the path validator, a custom folder must start with a drive letter (`D:\Videos`) or `~`; Unix-style absolute paths are refused.
+
+### `list_subs` (step 4.8a)
+
+Asks which subtitle tracks a video has, so the extension can show them as a list before the download is started. Takes a few seconds (the host asks YouTube), so the answer arrives later than a `hello` would; other requests are not blocked meanwhile.
+
+| Field | Rule |
+|---|---|
+| `url` | one http(s) URL, same rules as `urls[]` |
+| `auth` | optional, as for `download` (the same login the download would use, so YouTube sees the same session) |
+
+The answer is `subs` (below), or `error` with a reason that is safe to show.
 
 ## Effective choices (the extension's duty)
 
@@ -93,6 +105,7 @@ folder is doubled so it can never start a yt-dlp template field.
 | `progress` | `percent` (one decimal), `speed`, `eta`, `phase`, `title` |
 | `done` | optional `note` (for example "file already existed, nothing new downloaded") |
 | `error` | `reason` (cut to 300 characters) |
+| `subs` | answer to `list_subs`: `language` (the video's own language, may be absent), `tracks` (`[{lang, kind, name}]` in display order: uploaded, then machine originals, then machine translations; `name` at most 80 characters), `default` (`{lang, kind}` to tick for the user, absent when nothing is worth ticking) |
 
 All carry `"v":1` and the request `id`, and are far below Chrome's 1 MB limit.
 

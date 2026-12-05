@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using YTDLPHost.Subtitles;
 
 namespace YTDLPHost.Native
 {
@@ -36,6 +37,18 @@ namespace YTDLPHost.Native
 
         public static byte[] Done(string id, string? note) =>
             Serialize(new { v = NativeProtocol.Version, id, type = "done", note = note == null ? null : Cut(note) });
+
+        /// <summary>The answer to list_subs: the tracks in display order and the one to tick for the user.</summary>
+        public static byte[] Subs(string id, SubtitleListing listing) =>
+            Serialize(new
+            {
+                v = NativeProtocol.Version,
+                id,
+                type = "subs",
+                language = listing.VideoLanguage,
+                tracks = listing.Tracks.Select(t => new { lang = t.Lang, kind = SubtitleKinds.ToWire(t.Kind), name = t.Name }).ToArray(),
+                @default = listing.Default == null ? null : new { lang = listing.Default.Lang, kind = SubtitleKinds.ToWire(listing.Default.Kind) }
+            });
 
         public static byte[] Error(string id, string reason) =>
             Serialize(new { v = NativeProtocol.Version, id, type = "error", reason = Cut(reason) });

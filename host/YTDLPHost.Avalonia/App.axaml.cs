@@ -91,7 +91,8 @@ public partial class App : Application
                 NativePipe.NameForCurrentUser(),
                 _viewModel.NativeSink,
                 () => new MapperSettings(AppSettings.Load().DownloadFolder),
-                Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0");
+                Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0",
+                subtitles: YTDLPHost.Subtitles.YtDlpSubtitleLister.ForThisComputer());
             _nativeServer.Start();
 
             _payloadWatcher = new FileSystemWatcher(payloadsDir, "*.url") { EnableRaisingEvents = true };

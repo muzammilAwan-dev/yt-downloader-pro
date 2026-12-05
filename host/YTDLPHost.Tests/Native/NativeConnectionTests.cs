@@ -2,6 +2,7 @@ using System.Text.Json;
 using Xunit;
 using YTDLPHost.Models;
 using YTDLPHost.Native;
+using YTDLPHost.Subtitles;
 
 namespace YTDLPHost.Tests.Native;
 
@@ -21,14 +22,14 @@ public class NativeConnectionTests
         public Stream Client => _pipes.Client;
         public CancellationToken Token => _cts.Token;
 
-        private Rig(PipeRig pipes, string folder)
+        private Rig(PipeRig pipes, string folder, ISubtitleLister? subtitles)
         {
             _pipes = pipes;
-            var connection = new NativeConnection(pipes.Server, Sink, () => new MapperSettings(folder), "1.2.3", TimeSpan.FromMilliseconds(10));
+            var connection = new NativeConnection(pipes.Server, Sink, () => new MapperSettings(folder), "1.2.3", TimeSpan.FromMilliseconds(10), subtitles);
             Run = Task.Run(() => connection.RunAsync(_cts.Token));
         }
 
-        public static async Task<Rig> StartAsync(string folder = "") => new(await PipeRig.CreateAsync(), folder);
+        public static async Task<Rig> StartAsync(string folder = "", ISubtitleLister? subtitles = null) => new(await PipeRig.CreateAsync(), folder, subtitles);
 
         public Task SendAsync(string json) => NativeWire.SendAsync(Client, json, Token);
         public Task<JsonElement> NextAsync() => NativeWire.ReadAsync(Client, Token);
@@ -282,5 +283,88 @@ public class NativeConnectionTests
         var finished = await Task.WhenAny(rig.Run, Task.Delay(TimeSpan.FromSeconds(10)));
 
         Assert.Same(rig.Run, finished);
+    }
+
+    // ------------------------------------------------------------------ list_subs
+
+    private sealed class FakeLister : ISubtitleLister
+    {
+        public Func<string, DownloadAuth?, CancellationToken, Task<SubtitleListing>> OnList { get; set; } =
+            (_, _, _) => Task.FromResult(new SubtitleListing("en", new[] { new SubtitleTrack("en", SubtitleKind.Uploaded, "English") }, new SubtitleTrack("en", SubtitleKind.Uploaded, "English")));
+
+        public Task<SubtitleListing> ListAsync(string url, DownloadAuth? auth, CancellationToken cancellationToken) => OnList(url, auth, cancellationToken);
+    }
+
+    private const string ListJson = "{\"v\":1,\"id\":\"s1\",\"type\":\"list_subs\",\"url\":\"https://www.youtube.com/watch?v=abcdefghijk\"}";
+
+    [Fact]
+    public async Task List_subs_is_answered_with_the_tracks_and_the_default()
+    {
+        await using var rig = await Rig.StartAsync(subtitles: new FakeLister());
+
+        await rig.SendAsync(ListJson);
+        var reply = await rig.NextAsync();
+
+        Assert.Equal("subs", reply.GetProperty("type").GetString());
+        Assert.Equal("s1", reply.GetProperty("id").GetString());
+        Assert.Equal("en", reply.GetProperty("language").GetString());
+        var track = reply.GetProperty("tracks")[0];
+        Assert.Equal("en", track.GetProperty("lang").GetString());
+        Assert.Equal("uploaded", track.GetProperty("kind").GetString());
+        Assert.Equal("English", track.GetProperty("name").GetString());
+        Assert.Equal("uploaded", reply.GetProperty("default").GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task A_slow_listing_does_not_block_other_requests()
+    {
+        var gate = new TaskCompletionSource<SubtitleListing>();
+        await using var rig = await Rig.StartAsync(subtitles: new FakeLister { OnList = (_, _, _) => gate.Task });
+
+        await rig.SendAsync(ListJson);
+        await rig.SendAsync(NativeWire.HelloJson("h9"));
+        var first = await rig.NextAsync();
+        gate.SetResult(new SubtitleListing(null, Array.Empty<SubtitleTrack>(), null));
+        var second = await rig.NextAsync();
+
+        Assert.Equal("hello", first.GetProperty("type").GetString());
+        Assert.Equal("subs", second.GetProperty("type").GetString());
+        Assert.False(second.TryGetProperty("default", out _));
+    }
+
+    [Fact]
+    public async Task A_listing_that_fails_is_reported_with_its_reason()
+    {
+        await using var rig = await Rig.StartAsync(subtitles: new FakeLister { OnList = (_, _, _) => throw new SubtitleListException("This video is private.") });
+
+        await rig.SendAsync(ListJson);
+        var reply = await rig.NextAsync();
+
+        Assert.Equal("error", reply.GetProperty("type").GetString());
+        Assert.Equal("s1", reply.GetProperty("id").GetString());
+        Assert.Equal("This video is private.", reply.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_never_leaks_its_text()
+    {
+        await using var rig = await Rig.StartAsync(subtitles: new FakeLister { OnList = (_, _, _) => throw new InvalidOperationException(@"C:\secret\path") });
+
+        await rig.SendAsync(ListJson);
+        var reply = await rig.NextAsync();
+
+        Assert.Equal("error", reply.GetProperty("type").GetString());
+        Assert.DoesNotContain("secret", reply.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task A_host_without_a_lister_says_so()
+    {
+        await using var rig = await Rig.StartAsync();
+
+        await rig.SendAsync(ListJson);
+        var reply = await rig.NextAsync();
+
+        Assert.Equal("error", reply.GetProperty("type").GetString());
     }
 }

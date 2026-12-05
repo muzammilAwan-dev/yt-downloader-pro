@@ -1,6 +1,7 @@
 using System.Text;
 using Xunit;
 using YTDLPHost.Native;
+using YTDLPHost.Subtitles;
 
 namespace YTDLPHost.Tests.Native;
 
@@ -390,5 +391,68 @@ public class NativeRequestParserTests
         var error = Refused($"{{\"v\":1,\"id\":\"d1\",\"type\":\"hello\",\"{new string('x', 500)}\":1}}");
 
         Assert.True(error.Message.Length < 120, error.Message);
+    }
+
+    // ---------------------------------------------------------------- list_subs and subtitleTracks
+
+    private static string ListSubs(string url = Url, string extra = "") =>
+        $"{{\"v\":1,\"id\":\"s1\",\"type\":\"list_subs\",\"url\":\"{url}\"{extra}}}";
+
+    [Fact]
+    public void A_list_subs_request_is_accepted_with_its_url_and_login()
+    {
+        var result = Parse(ListSubs(extra: ",\"auth\":{\"cookies\":\"# Netscape\",\"userAgent\":\"UA\"}"));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var request = Assert.IsType<ListSubsRequest>(result.Request);
+        Assert.Equal("s1", request.Id);
+        Assert.Equal(Url, request.Url);
+        Assert.Equal("UA", request.Auth!.UserAgent);
+    }
+
+    [Theory]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("not a url")]
+    public void A_list_subs_request_with_a_bad_url_is_refused(string url) =>
+        Assert.Equal(NativeErrorCode.BadField, Refused(ListSubs(url)).Code);
+
+    [Fact]
+    public void A_list_subs_request_with_an_unknown_field_is_refused() =>
+        Assert.Equal("urls", Refused(ListSubs(extra: ",\"urls\":[]")).Field);
+
+    [Fact]
+    public void Chosen_subtitle_tracks_are_read_with_their_kind()
+    {
+        var request = Accepted(Download("\"quality\":\"1080\",\"subs\":true,\"subtitleTracks\":[{\"lang\":\"en\",\"kind\":\"uploaded\"},{\"lang\":\"en-orig\",\"kind\":\"auto\"},{\"lang\":\"de\",\"kind\":\"translated\"}]"));
+
+        Assert.Equal(new[] { ("en", SubtitleKind.Uploaded), ("en-orig", SubtitleKind.AutoOriginal), ("de", SubtitleKind.AutoTranslated) },
+            request.Options.SubtitleTracks!.Select(t => (t.Lang, t.Kind)));
+    }
+
+    [Fact]
+    public void An_empty_track_list_means_the_old_behaviour() =>
+        Assert.Null(Accepted(Download("\"quality\":\"1080\",\"subs\":true,\"subtitleTracks\":[]")).Options.SubtitleTracks);
+
+    [Fact]
+    public void No_track_list_at_all_leaves_it_null() =>
+        Assert.Null(Accepted(Download("\"quality\":\"1080\",\"subs\":true")).Options.SubtitleTracks);
+
+    [Theory]
+    [InlineData("\"subs\":false,\"subtitleTracks\":[{\"lang\":\"en\",\"kind\":\"uploaded\"}]", "options.subtitleTracks")]   // needs subs
+    [InlineData("\"subs\":true,\"subtitleTracks\":[{\"lang\":\"en.*\",\"kind\":\"uploaded\"}]", "options.subtitleTracks[0].lang")]   // a regex is not a language
+    [InlineData("\"subs\":true,\"subtitleTracks\":[{\"lang\":\"en\",\"kind\":\"manual\"}]", "options.subtitleTracks[0].kind")]
+    [InlineData("\"subs\":true,\"subtitleTracks\":[{\"lang\":\"en\"}]", "options.subtitleTracks[0].kind")]
+    [InlineData("\"subs\":true,\"subtitleTracks\":[{\"lang\":\"en\",\"kind\":\"auto\",\"x\":1}]", "options.subtitleTracks[0].x")]
+    [InlineData("\"subs\":true,\"subtitleTracks\":\"en\"", "options.subtitleTracks")]
+    public void Bad_subtitle_tracks_are_refused_with_the_field(string options, string field) =>
+        Assert.Equal(field, Refused(Download("\"quality\":\"1080\"," + options)).Field);
+
+    [Fact]
+    public void Too_many_subtitle_tracks_are_refused()
+    {
+        string tracks = string.Join(",", Enumerable.Range(0, 41).Select(i => $"{{\"lang\":\"l{i}\",\"kind\":\"uploaded\"}}"));
+
+        Assert.Equal("options.subtitleTracks", Refused(Download($"\"quality\":\"1080\",\"subs\":true,\"subtitleTracks\":[{tracks}]")).Field);
     }
 }

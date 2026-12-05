@@ -70,7 +70,7 @@ namespace YTDLPHost.Services
 
         // The encoding yt-dlp.exe (a PyInstaller build) really uses for piped output: the system ANSI code page (e.g. 1252).
         // .NET only knows it after the CodePages provider is registered; fall back to UTF-8 if anything goes wrong.
-        private static Encoding AnsiCodePageEncoding()
+        internal static Encoding AnsiCodePageEncoding()
         {
             // Only Windows builds of yt-dlp use the ANSI code page; macOS/Linux builds write UTF-8.
             if (!OperatingSystem.IsWindows()) return Encoding.UTF8;

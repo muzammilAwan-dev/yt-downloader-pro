@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using YTDLPHost.Services;
+using YTDLPHost.Subtitles;
 
 namespace YTDLPHost.Native
 {
@@ -22,8 +23,11 @@ namespace YTDLPHost.Native
         private Task? _acceptLoop;
         private int _disposed;
 
-        public NativePipeServer(string pipeName, INativeDownloadSink sink, Func<MapperSettings> settings, string hostVersion, TimeSpan? pollInterval = null)
+        private readonly ISubtitleLister? _subtitles;
+
+        public NativePipeServer(string pipeName, INativeDownloadSink sink, Func<MapperSettings> settings, string hostVersion, TimeSpan? pollInterval = null, ISubtitleLister? subtitles = null)
         {
+            _subtitles = subtitles;
             _pipeName = pipeName;
             _sink = sink;
             _settings = settings;
@@ -77,7 +81,7 @@ namespace YTDLPHost.Native
             {
                 await using (pipe.ConfigureAwait(false))
                 {
-                    var connection = new NativeConnection(pipe, _sink, _settings, _hostVersion, _pollInterval);
+                    var connection = new NativeConnection(pipe, _sink, _settings, _hostVersion, _pollInterval, _subtitles);
                     await connection.RunAsync(cancellationToken).ConfigureAwait(false);
                 }
             }

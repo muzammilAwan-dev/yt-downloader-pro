@@ -3,10 +3,20 @@ using YTDLPHost.Services;
 
 namespace YTDLPHost.Tests;
 
-/// <summary>ToolProcess against a real process: the test host itself (the dotnet executable), so no extra tool is needed on any platform.</summary>
+/// <summary>ToolProcess against a real process: the dotnet command that runs these tests, so no extra tool is needed on any platform.</summary>
 public class ToolProcessTests
 {
-    private static string Dotnet => Environment.ProcessPath!;
+    // Not Environment.ProcessPath: on Windows the tests run inside testhost.exe, which is not the dotnet command. The dotnet executable
+    // sits three folders above the runtime folder (<root>/shared/Microsoft.NETCore.App/<version>/).
+    private static string Dotnet
+    {
+        get
+        {
+            string root = Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
+            string candidate = Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+            return File.Exists(candidate) ? candidate : "dotnet";
+        }
+    }
 
     [Fact]
     public async Task Output_and_exit_code_are_collected()

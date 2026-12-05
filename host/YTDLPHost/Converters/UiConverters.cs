@@ -40,6 +40,6 @@ namespace YTDLPHost.Converters
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => Equals(value, parameter);
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => System.Windows.Data.Binding.DoNothing;   // qualified: the project also references WinForms, which has a Binding too
     }
 }

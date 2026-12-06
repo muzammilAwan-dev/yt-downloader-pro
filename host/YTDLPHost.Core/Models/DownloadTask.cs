@@ -96,6 +96,13 @@ namespace YTDLPHost.Models
         [ObservableProperty]
         private bool _logFileSaved;
 
+        // Subtitle choice of this download (4.8): the tracks the user ticked and the page they belong to. The subtitle job runs beside the video
+        // (SubtitleAwareRunner); neither is a secret, so both are saved with the history and a resumed download still gets its subtitles.
+        public System.Collections.Generic.List<YTDLPHost.Subtitles.SubtitleSelection>? SubtitleTracks { get; set; }
+
+        [ObservableProperty]
+        private string _subtitleUrl = "";
+
         // One-line summary for bulk jobs once they finish, e.g. "1 saved, 120 skipped (120 DRM-protected)". Shown next to "Completed".
         [ObservableProperty]
         private string _resultNote = "";

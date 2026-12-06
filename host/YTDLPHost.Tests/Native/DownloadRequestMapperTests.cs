@@ -230,4 +230,51 @@ public class DownloadRequestMapperTests
     {
         Assert.Throws<FormatException>(() => DownloadRequestMapper.Render(new[] { "-o", "a\"b" }));
     }
+
+    // ---------------------------------------------------------------- subtitle choice (4.8b): the host downloads the tracks in a separate run
+
+    private const string Tracks = "\"subs\":true,\"subtitleTracks\":[{\"lang\":\"en\",\"kind\":\"uploaded\"},{\"lang\":\"de\",\"kind\":\"translated\"}]";
+
+    [Fact]
+    public void Chosen_tracks_leave_the_video_command_without_any_subtitle_flag_and_travel_with_the_download()
+    {
+        var download = MapOne(Request("\"quality\":\"1080\"," + Tracks));
+
+        foreach (var flag in new[] { "--write-subs", "--write-auto-subs", "--embed-subs", "--sub-langs", "--sleep-subtitles" })
+            Assert.DoesNotContain(flag, download.Arguments);
+        Assert.Equal(new[] { ("en", YTDLPHost.Subtitles.SubtitleKind.Uploaded), ("de", YTDLPHost.Subtitles.SubtitleKind.AutoTranslated) },
+            download.SubtitleTracks!.Select(t => (t.Lang, t.Kind)));
+        Assert.Equal(Url, download.SubtitleUrl);
+    }
+
+    [Fact]
+    public void Each_url_of_a_request_carries_its_own_page()
+    {
+        var other = "https://www.youtube.com/watch?v=zzzzzzzzzzz";
+        var result = DownloadRequestMapper.Map(Request("\"quality\":\"1080\"," + Tracks, Url, other), DefaultFolder);
+
+        Assert.Equal(new[] { Url, other }, result.Downloads.Select(d => d.SubtitleUrl));
+    }
+
+    [Theory]
+    [InlineData("\"quality\":\"1080\",\"playlist\":true")]
+    [InlineData("\"quality\":\"1080\",\"trim\":{\"start\":\"00:00:10\",\"end\":\"00:00:20\"}")]
+    [InlineData("\"quality\":\"audio\"")]
+    public void Downloads_the_separate_run_does_not_fit_keep_the_old_one_process_behaviour(string options)
+    {
+        var download = MapOne(Request(options + "," + Tracks));
+
+        Assert.Null(download.SubtitleTracks);
+        Assert.Null(download.SubtitleUrl);
+        if (!options.Contains("audio")) Assert.Contains("--sub-langs", download.Arguments);   // an audio file has no subtitles at all
+    }
+
+    [Fact]
+    public void Without_chosen_tracks_the_old_flags_stay_for_an_older_extension()
+    {
+        var download = MapOne(Request("\"quality\":\"1080\",\"subs\":true"));
+
+        Assert.Contains("--embed-subs", download.Arguments);
+        Assert.Null(download.SubtitleTracks);
+    }
 }

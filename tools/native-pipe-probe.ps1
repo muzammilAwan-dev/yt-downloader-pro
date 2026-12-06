@@ -1,11 +1,16 @@
 # Manual check for step 2.3 (no shim exists yet): talks to the RUNNING app over its Native Messaging pipe, the way the shim will.
 #   .\tools\native-pipe-probe.ps1                       -> sends "hello" and prints the reply
 #   .\tools\native-pipe-probe.ps1 -Url <video link>      -> also starts a download and prints every message until done/error
+#   .\tools\native-pipe-probe.ps1 -Url <link> -ListSubs   -> asks which subtitle tracks the video has (step 4.8a) and prints the answer; downloads nothing
+#   .\tools\native-pipe-probe.ps1 -Url <link> -Subs "en:uploaded,en-orig:auto,de:translated"
+#                                                         -> downloads with those subtitle tracks (step 4.8b); kinds: uploaded, auto, translated
 # Needs the app to be running (as the same user, not elevated if the app is not elevated).
 param(
     [string]$Url = "",
     [string]$Quality = "720",
-    [int]$TimeoutSeconds = 120
+    [int]$TimeoutSeconds = 120,
+    [switch]$ListSubs,
+    [string]$Subs = ""
 )
 
 $user = ($env:USERNAME -replace '[^A-Za-z0-9_.-]', '')
@@ -47,8 +52,26 @@ function Read-Frame() {
 Send-Frame '{"v":1,"id":"probe-hello","type":"hello"}'
 Write-Host (Read-Frame)
 
+if ($Url -ne "" -and $ListSubs) {
+    Send-Frame (@{ v = 1; id = "probe-subs"; type = "list_subs"; url = $Url } | ConvertTo-Json -Compress -Depth 5)
+    $frame = Read-Frame
+    Write-Host $frame
+    $pipe.Dispose()
+    return
+}
+
 if ($Url -ne "") {
-    $request = @{ v = 1; id = "probe-1"; type = "download"; urls = @($Url); options = @{ quality = $Quality } } | ConvertTo-Json -Compress -Depth 5
+    $options = @{ quality = $Quality }
+    if ($Subs -ne "") {
+        $tracks = @()
+        foreach ($pair in ($Subs -split ',')) {
+            $lang, $kind = $pair.Trim() -split ':', 2
+            $tracks += @{ lang = $lang; kind = $kind }
+        }
+        $options.subs = $true
+        $options.subtitleTracks = $tracks
+    }
+    $request = @{ v = 1; id = "probe-1"; type = "download"; urls = @($Url); options = $options } | ConvertTo-Json -Compress -Depth 6
     Send-Frame $request
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {

@@ -50,6 +50,11 @@ namespace YTDLPHost.Native
 
                         if (result.Item != null && (result.Status == IntakeStatus.Added || result.Status == IntakeStatus.Duplicate))
                         {
+                            if (result.Status == IntakeStatus.Added && download.SubtitleTracks is { Count: > 0 })
+                            {
+                                result.Item.Task.SubtitleTracks = download.SubtitleTracks.ToList();
+                                result.Item.Task.SubtitleUrl = download.SubtitleUrl ?? "";
+                            }
                             if (!items.Contains(result.Item)) items.Add(result.Item);
                             continue;
                         }

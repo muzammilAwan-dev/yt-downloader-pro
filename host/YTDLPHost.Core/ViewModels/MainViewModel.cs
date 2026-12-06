@@ -110,7 +110,12 @@ namespace YTDLPHost.ViewModels
             _engine = new EngineProvisioner(AppPaths.Current, _httpClient);
 
             // Scheduling lives in DownloadQueue (Core). The limit is read from the saved settings each time, as before.
-            _queue = new DownloadQueue(_downloads, _ui, () => new YtDlpRunner(), () => AppSettings.Load().MaxConcurrentDownloads);
+            var engine = YTDLPHost.Subtitles.YtDlpEngine.ForThisComputer();
+            var subtitleServices = new YTDLPHost.Subtitles.SubtitleServices(
+                new YTDLPHost.Subtitles.YtDlpSubtitleDownloader(engine),
+                new YTDLPHost.Subtitles.FfmpegSubtitleEmbedder(engine),
+                () => AppPaths.Current.TempDir);
+            _queue = new DownloadQueue(_downloads, _ui, () => new YTDLPHost.Subtitles.SubtitleAwareRunner(new YtDlpRunner(), subtitleServices), () => AppSettings.Load().MaxConcurrentDownloads);
             _queue.ItemStarted += OnQueueItemStarted;
             _queue.ItemChanged += _ => UpdateActiveCount();
             _queue.ItemCompleted += OnQueueItemCompleted;

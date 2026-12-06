@@ -15,73 +15,42 @@ namespace YTDLPHost.Subtitles
     {
         public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(90);
 
-        private readonly Func<ListerContext> _context;
-        private readonly Func<ToolRun, CancellationToken, Task<ToolResult>> _run;
+        private readonly YtDlpEngine _engine;
         private readonly TimeSpan _timeout;
 
-        public YtDlpSubtitleLister(Func<ListerContext> context, Func<ToolRun, CancellationToken, Task<ToolResult>>? run = null, TimeSpan? timeout = null)
+        public YtDlpSubtitleLister(YtDlpEngine engine, TimeSpan? timeout = null)
         {
-            _context = context;
-            _run = run ?? ToolProcess.RunAsync;
+            _engine = engine;
             _timeout = timeout ?? DefaultTimeout;
         }
 
-        public static YtDlpSubtitleLister ForThisComputer(EngineAssets? assets = null, ToolSearch? search = null)
-        {
-            assets ??= EngineCatalog.ForCurrentPlatformOrDefault();
-            search ??= ToolSearch.ForThisComputer();
-            return new YtDlpSubtitleLister(() =>
-            {
-                var tools = EngineTools.Resolve(AppPaths.Current, assets, search);
-                return new ListerContext(tools.YtDlpPath, tools.FfmpegLocation, tools.DenoPath, AppSettings.Load().YoutubePlayerClients ?? "", AppPaths.Current.TempDir);
-            });
-        }
+        public YtDlpSubtitleLister(Func<ListerContext> context, Func<ToolRun, CancellationToken, Task<ToolResult>>? run = null, TimeSpan? timeout = null)
+            : this(new YtDlpEngine(context, run), timeout) { }
+
+        public static YtDlpSubtitleLister ForThisComputer(EngineAssets? assets = null, ToolSearch? search = null) =>
+            new(YtDlpEngine.ForThisComputer(assets, search));
 
         public async Task<SubtitleListing> ListAsync(string url, DownloadAuth? auth, CancellationToken cancellationToken)
         {
-            var ctx = _context();
-            if (!File.Exists(ctx.YtDlpPath))
-                throw new SubtitleListException("The download engine is not installed yet. Open YT Downloader Pro once so it can finish its setup.");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(_timeout);
 
-            string? cookieFile = null;
+            ToolResult result;
             try
             {
-                if (!string.IsNullOrWhiteSpace(auth?.Cookies))
-                {
-                    cookieFile = Path.Combine(ctx.TempDir, $"ytdlp_subs_cookies_{Guid.NewGuid():N}.txt");
-                    PrivateFile.WriteAllText(cookieFile, auth!.Cookies!);
-                }
-
-                var invocation = YtDlpCommandBuilder.Build(ListArguments(url, auth), new YtDlpEnvironment(
-                    ctx.FfmpegLocation,
-                    ctx.DenoPath != null && File.Exists(ctx.DenoPath) ? ctx.DenoPath : null,
-                    "0",
-                    ctx.YoutubePlayerClients,
-                    cookieFile));
-
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(_timeout);
-
-                ToolResult result;
-                try
-                {
-                    result = await _run(new ToolRun(ctx.YtDlpPath, invocation.Arguments), timeout.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    throw new SubtitleListException("YouTube took too long to answer. Try again in a moment.");
-                }
-
-                if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.StdOut))
-                    throw new SubtitleListException(Explain(result));
-
-                try { return SubtitleCatalog.Parse(result.StdOut); }
-                catch (FormatException ex) { throw new SubtitleListException("The video information could not be read.", ex); }
+                result = await _engine.RunYtDlpAsync(ListArguments(url, auth), auth?.Cookies, timeout.Token).ConfigureAwait(false);
             }
-            finally
+            catch (EngineNotInstalledException ex) { throw new SubtitleListException(ex.Message); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                if (cookieFile != null) { try { File.Delete(cookieFile); } catch { /* the temp folder is cleaned on start */ } }
+                throw new SubtitleListException("YouTube took too long to answer. Try again in a moment.");
             }
+
+            if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.StdOut))
+                throw new SubtitleListException(Explain(result));
+
+            try { return SubtitleCatalog.Parse(result.StdOut); }
+            catch (FormatException ex) { throw new SubtitleListException("The video information could not be read.", ex); }
         }
 
         /// <summary>The arguments of the listing run, before the engine's own flags are added. Public so the tests can pin them.</summary>

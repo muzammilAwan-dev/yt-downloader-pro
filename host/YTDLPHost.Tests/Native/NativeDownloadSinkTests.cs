@@ -155,4 +155,34 @@ public class NativeDownloadSinkTests : IDisposable
 
         Assert.DoesNotContain(item.Id, sink.ListedIds());
     }
+
+    // ---------------------------------------------------------------- subtitle choice (4.8b)
+
+    private const string Tracks = "\"quality\":\"1080\",\"subs\":true,\"subtitleTracks\":[{\"lang\":\"en\",\"kind\":\"uploaded\"}]";
+
+    [Fact]
+    public void A_new_item_carries_the_chosen_subtitle_tracks_and_their_page()
+    {
+        var submission = Sink().Submit(Map(Tracks, null, YouTube));
+
+        var task = Assert.Single(submission.Items).Task;
+        Assert.Equal("en", Assert.Single(task.SubtitleTracks!).Lang);
+        Assert.Equal(YouTube, task.SubtitleUrl);
+        Assert.DoesNotContain("--sub-langs", task.Command);
+    }
+
+    [Fact]
+    public void A_duplicate_keeps_the_choice_of_the_item_that_is_already_there()
+    {
+        var sink = Sink();
+        sink.Submit(Map(Tracks, null, YouTube));
+
+        var again = sink.Submit(Map("\"quality\":\"1080\",\"subs\":true,\"subtitleTracks\":[{\"lang\":\"fr\",\"kind\":\"uploaded\"}]", null, YouTube));
+
+        Assert.Equal("en", Assert.Single(Assert.Single(again.Items).Task.SubtitleTracks!).Lang);
+    }
+
+    [Fact]
+    public void Without_a_choice_the_item_has_none() =>
+        Assert.Null(Assert.Single(Sink().Submit(MapOne(YouTube)).Items).Task.SubtitleTracks);
 }

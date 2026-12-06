@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using YTDLPHost.Services;
 
+using YTDLPHost.Subtitles;
+
 namespace YTDLPHost.Native
 {
     /// <param name="DownloadFolder">The user's download folder from the host settings; empty = the default folder.</param>
@@ -12,7 +14,8 @@ namespace YTDLPHost.Native
     /// <param name="Arguments">The yt-dlp arguments, without the program name and without the engine paths (the runner adds those).</param>
     /// <param name="Command">The same arguments as the quoted "yt-dlp ..." string the rest of the app stores in the task and history.
     /// It always tokenizes back to <paramref name="Arguments"/> and has already passed <see cref="CommandValidator"/>.</param>
-    public sealed record MappedDownload(IReadOnlyList<string> Arguments, string Command, string? CookiePayload, string? UserAgent);
+    public sealed record MappedDownload(IReadOnlyList<string> Arguments, string Command, string? CookiePayload, string? UserAgent,
+        IReadOnlyList<SubtitleSelection>? SubtitleTracks = null, string? SubtitleUrl = null);
 
     public sealed record MapResult(IReadOnlyList<MappedDownload> Downloads, string? Error)
     {
@@ -51,10 +54,12 @@ namespace YTDLPHost.Native
                 }
                 else
                 {
+                    bool separateSubtitles = UsesSeparateSubtitles(options);
                     foreach (var url in request.Urls)
                     {
-                        var args = options.Quality == "custom" ? CustomArguments(options.Custom!, url) : VideoArguments(options, url, folder);
-                        downloads.Add(Finish(args, request.Auth));
+                        var args = options.Quality == "custom" ? CustomArguments(options.Custom!, url) : VideoArguments(options, url, folder, separateSubtitles);
+                        var mapped = Finish(args, request.Auth);
+                        downloads.Add(separateSubtitles ? mapped with { SubtitleTracks = options.SubtitleTracks, SubtitleUrl = url } : mapped);
                     }
                 }
 
@@ -68,7 +73,15 @@ namespace YTDLPHost.Native
 
         // ------------------------------------------------------------------ one video (or one playlist link)
 
-        private static List<string> VideoArguments(DownloadOptions o, string url, string folder)
+        /// <summary>
+        /// The user's own subtitle choice is downloaded by the host in a separate run (SubtitleAwareRunner) so that a subtitle error can never cost the video.
+        /// That only fits a plain single-video download: not audio, not a playlist (the subtitle run is --no-playlist), not a trimmed section (the subtitle timing would
+        /// not match the cut), not a custom format. Those keep the old one-process behaviour.
+        /// </summary>
+        internal static bool UsesSeparateSubtitles(DownloadOptions o) =>
+            o.Subs && o.SubtitleTracks is { Count: > 0 } && !o.Playlist && o.Trim == null && o.Quality != "audio" && o.Quality != "custom";
+
+        private static List<string> VideoArguments(DownloadOptions o, string url, string folder, bool separateSubtitles = false)
         {
             bool audio = o.Quality == "audio";
             string resLabel = audio ? "Audio" : $"{o.Quality}p";
@@ -102,7 +115,7 @@ namespace YTDLPHost.Native
                 if (o.CropKeyframeCuts) args.Add("--force-keyframes-at-cuts");
             }
 
-            if (o.Subs && !audio)
+            if (o.Subs && !audio && !separateSubtitles)
                 args.AddRange(new[] { "--write-subs", "--write-auto-subs", "--embed-subs", "--sub-langs", "en,en-orig,en-US,en-GB" });
 
             if (o.Playlist)
